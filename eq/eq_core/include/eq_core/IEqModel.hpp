@@ -1,0 +1,42 @@
+#pragma once
+
+#include <functional>
+#include <span>
+
+namespace eq_core
+{
+
+class IEqModel
+{
+  public:
+    using BandCallback = std::function<void(int bandIndex, float gainDb)>;
+    using AllBandsCallback = std::function<void(std::span<const float> gains)>;
+    using StrengthCallback = std::function<void(float strength)>;
+    using BypassCallback = std::function<void(bool bypassed)>;
+
+    using SubscriberId = int;
+    static constexpr SubscriberId NoSubscriber = -1;
+
+    virtual ~IEqModel() = default;
+
+    virtual void setBandGain(int bandIndex, float gainDb,
+                             SubscriberId excludeSubscriber = NoSubscriber) = 0;
+    virtual float getBandGain(int bandIndex) const = 0;
+    virtual void setAllBandGains(std::span<const float> gains,
+                                 SubscriberId excludeSubscriber = NoSubscriber) = 0;
+
+    virtual void setStrength(float strength) = 0;
+    virtual float getStrength() const = 0;
+
+    virtual void setBypassed(bool bypassed) = 0;
+    virtual bool isBypassed() const = 0;
+
+    virtual void resetAllBands() = 0;
+
+    virtual SubscriberId registerBandChangedCallback(BandCallback cb) = 0;
+    virtual SubscriberId registerAllBandsChangedCallback(AllBandsCallback cb) = 0;
+    virtual SubscriberId registerStrengthChangedCallback(StrengthCallback cb) = 0;
+    virtual SubscriberId registerBypassChangedCallback(BypassCallback cb) = 0;
+};
+
+} // namespace eq_core

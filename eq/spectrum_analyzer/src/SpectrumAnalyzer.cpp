@@ -1,0 +1,98 @@
+#include "spectrum_analyzer/SpectrumAnalyzer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <juce_dsp/juce_dsp.h>
+#include <numbers>
+
+namespace spectrum_analyzer
+{
+
+SpectrumAnalyzer::SpectrumAnalyzer(int fftSize) : fftSize_(fftSize) {}
+
+void SpectrumAnalyzer::setFftSize(int fftSize)
+{
+    fftSize_ = fftSize;
+}
+
+SpectrumData SpectrumAnalyzer::analyze(std::span<const float> audioData, double sampleRate) const
+{
+    const int hopSize = fftSize_ / 2; // 50% overlap
+    const int numBins = fftSize_ / 2 + 1;
+    const int fftOrder = static_cast<int>(std::log2(fftSize_));
+    juce::dsp::FFT fft(fftOrder);
+
+    std::vector<double> accumulated(numBins, 0.0);
+    std::vector<float> frame(static_cast<size_t>(fftSize_) * 2, 0.0f);
+    int numFrames = 0;
+    constexpr float pi = std::numbers::pi_v<float>;
+
+    for (int start = 0; start + fftSize_ <= static_cast<int>(audioData.size()); start += hopSize)
+    {
+        // Apply Hann window
+        for (int i = 0; i < fftSize_; ++i)
+        {
+            float window = 0.5f * (1.0f - std::cos(2.0f * pi * static_cast<float>(i) /
+                                                   static_cast<float>(fftSize_ - 1)));
+            frame[i] = audioData[start + i] * window;
+        }
+        std::fill(frame.begin() + fftSize_, frame.end(), 0.0f);
+
+        fft.performRealOnlyForwardTransform(frame.data());
+
+        // Accumulate magnitude squared (for RMS)
+        for (int k = 0; k < numBins; ++k)
+        {
+            float re = frame[2 * k];
+            float im = frame[2 * k + 1];
+            accumulated[k] += static_cast<double>(re * re + im * im);
+        }
+        ++numFrames;
+    }
+
+    // RMS average → dB
+    SpectrumData result;
+    result.sampleRate = sampleRate;
+    result.fftSize = fftSize_;
+    result.magnitudeDb.resize(numBins);
+
+    if (numFrames > 0)
+    {
+        for (int k = 0; k < numBins; ++k)
+        {
+            double rms = std::sqrt(accumulated[k] / numFrames);
+            result.magnitudeDb[k] = static_cast<float>(20.0 * std::log10(std::max(rms, 1e-10)));
+        }
+    }
+
+    return result;
+}
+
+SpectrumData SpectrumAnalyzer::average(std::span<const SpectrumData> spectra)
+{
+    if (spectra.empty())
+        return {};
+
+    SpectrumData result;
+    result.sampleRate = spectra[0].sampleRate;
+    result.fftSize = spectra[0].fftSize;
+    result.magnitudeDb.resize(spectra[0].magnitudeDb.size(), 0.0f);
+
+    for (const auto &s : spectra)
+    {
+        for (size_t i = 0; i < result.magnitudeDb.size() && i < s.magnitudeDb.size(); ++i)
+        {
+            result.magnitudeDb[i] += s.magnitudeDb[i];
+        }
+    }
+
+    auto n = static_cast<float>(spectra.size());
+    for (auto &db : result.magnitudeDb)
+    {
+        db /= n;
+    }
+
+    return result;
+}
+
+} // namespace spectrum_analyzer
