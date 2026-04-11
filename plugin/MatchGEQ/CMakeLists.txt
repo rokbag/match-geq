@@ -28,8 +28,7 @@ target_include_directories(MatchGEQ
 target_link_libraries(MatchGEQ
     PRIVATE
         eq_core
-        ir_engine
-        convolver
+        fft_eq
         spectrum_analyzer
         matching_engine
         file_loader

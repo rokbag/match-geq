@@ -8,9 +8,11 @@ namespace gui
 {
 
 MatchGEQEditor::MatchGEQEditor(eq_core::IEqModel &model, eq_core::IMatchingStatus &status,
-                               eq_core::IMatchingController &controller)
+                               eq_core::IMatchingController &controller,
+                               juce::AudioParameterFloat &outputGainParam)
+    : status_(status)
 {
-    controlBar_ = std::make_unique<ControlBar>(model);
+    controlBar_ = std::make_unique<ControlBar>(model, outputGainParam);
     matchDrawer_ = std::make_unique<MatchDrawer>(status, controller);
     eqPanel_ = std::make_unique<EqPanel>(model);
 
@@ -31,6 +33,22 @@ MatchGEQEditor::MatchGEQEditor(eq_core::IEqModel &model, eq_core::IMatchingStatu
             onIrSizeChanged(irSize);
     };
 
+    juce::Component::SafePointer<MatchGEQEditor> safeThis(this);
+    status_.onStatusChanged(
+        [safeThis](eq_core::IMatchingStatus::State state)
+        {
+            juce::MessageManager::callAsync(
+                [safeThis, state]()
+                {
+                    if (safeThis == nullptr)
+                        return;
+                    if (state == eq_core::IMatchingStatus::State::Ready)
+                        safeThis->eqPanel_->updateSuggestedGains(safeThis->status_.getLastCorrection());
+                    else
+                        safeThis->eqPanel_->clearSuggestedGains();
+                });
+        });
+
     setSize(900, 500);
 }
 
@@ -43,7 +61,7 @@ void MatchGEQEditor::resized()
 
     if (drawerVisible_)
     {
-        matchDrawer_->setBounds(bounds.removeFromTop(110));
+        matchDrawer_->setBounds(bounds.removeFromTop(130));
     }
 
     eqPanel_->setBounds(bounds);

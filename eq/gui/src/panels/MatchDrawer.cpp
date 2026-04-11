@@ -6,23 +6,41 @@ namespace gui
 MatchDrawer::MatchDrawer(eq_core::IMatchingStatus &status, eq_core::IMatchingController &controller)
     : status_(status), controller_(controller)
 {
-    learnButton_.onClick = [this]() { controller_.toggleLearn(); };
-    analyzeButton_.onClick = [this]() { controller_.analyze(); };
-    applyButton_.onClick = [this]() { controller_.applyCorrection(); };
+    // Reference files panel
+    refTitleLabel_.setText("Reference Files", juce::dontSendNotification);
+    refTitleLabel_.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+    addAndMakeVisible(refTitleLabel_);
+
+    refFilesLabel_.setFont(juce::FontOptions(10.0f));
+    refFilesLabel_.setJustificationType(juce::Justification::topLeft);
+    addAndMakeVisible(refFilesLabel_);
+
+    analyzeRefsButton_.onClick = [this]() { controller_.analyzeReferences(); };
+    addAndMakeVisible(analyzeRefsButton_);
+
     clearRefButton_.onClick = [this]()
     {
         controller_.clearReferenceFiles();
-        refListLabel_.setText("", juce::dontSendNotification);
+        refFilesLabel_.setText("", juce::dontSendNotification);
+        refFileNames_.clear();
     };
-    clearCapButton_.onClick = [this]() { controller_.clearCapture(); };
-
-    addAndMakeVisible(learnButton_);
-    addAndMakeVisible(analyzeButton_);
-    addAndMakeVisible(applyButton_);
     addAndMakeVisible(clearRefButton_);
-    addAndMakeVisible(clearCapButton_);
+
+    // Capture panel
+    capTitleLabel_.setText("Capture", juce::dontSendNotification);
+    capTitleLabel_.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+    addAndMakeVisible(capTitleLabel_);
+
+    learnButton_.onClick = [this]() { controller_.toggleLearn(); };
+    addAndMakeVisible(learnButton_);
+
     addAndMakeVisible(statusLabel_);
-    addAndMakeVisible(refListLabel_);
+
+    clearCapButton_.onClick = [this]() { controller_.clearCapture(); };
+    addAndMakeVisible(clearCapButton_);
+
+    applyButton_.onClick = [this]() { controller_.applyCorrection(); };
+    addAndMakeVisible(applyButton_);
 
     updateStatusLabel();
 
@@ -51,7 +69,7 @@ void MatchDrawer::updateStatusLabel()
         statusLabel_.setText("Learning...", juce::dontSendNotification);
         break;
     case State::Captured:
-        statusLabel_.setText(juce::String(status_.getCapturedDurationSeconds(), 1) + "s captured",
+        statusLabel_.setText(juce::String(status_.getCapturedDurationSeconds(), 1) + "s — add refs",
                              juce::dontSendNotification);
         break;
     case State::Analyzing:
@@ -64,6 +82,20 @@ void MatchDrawer::updateStatusLabel()
         statusLabel_.setText("Error", juce::dontSendNotification);
         break;
     }
+}
+
+void MatchDrawer::fileDragEnter(const juce::StringArray &, int, int)
+{
+    isDragActive_ = true;
+    setMouseCursor(juce::MouseCursor::CopyingCursor);
+    repaint();
+}
+
+void MatchDrawer::fileDragExit(const juce::StringArray &)
+{
+    isDragActive_ = false;
+    setMouseCursor(juce::MouseCursor::NormalCursor);
+    repaint();
 }
 
 bool MatchDrawer::isInterestedInFileDrag(const juce::StringArray &files)
@@ -79,6 +111,10 @@ bool MatchDrawer::isInterestedInFileDrag(const juce::StringArray &files)
 
 void MatchDrawer::filesDropped(const juce::StringArray &files, int, int)
 {
+    isDragActive_ = false;
+    setMouseCursor(juce::MouseCursor::NormalCursor);
+    repaint();
+
     for (const auto &f : files)
     {
         auto file = juce::File(f);
@@ -86,36 +122,58 @@ void MatchDrawer::filesDropped(const juce::StringArray &files, int, int)
         if (ext == ".wav" || ext == ".aiff" || ext == ".aif" || ext == ".flac")
         {
             controller_.addReferenceFile(file.getFullPathName().toStdString());
+            refFileNames_.add(file.getFileName());
         }
     }
-    refListLabel_.setText(juce::String(status_.getReferenceFileCount()) + " ref file(s)",
-                          juce::dontSendNotification);
+
+    refFilesLabel_.setText(refFileNames_.joinIntoString("\n"), juce::dontSendNotification);
 }
 
 void MatchDrawer::paint(juce::Graphics &g)
 {
     g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.2f));
-    g.setColour(juce::Colours::grey);
-    g.drawRect(getLocalBounds());
+
+    if (isDragActive_)
+    {
+        g.setColour(juce::Colours::cornflowerblue.withAlpha(0.4f));
+        g.fillRect(getLocalBounds());
+        g.setColour(juce::Colours::cornflowerblue);
+        g.drawRect(getLocalBounds(), 2);
+    }
+    else
+    {
+        // Divider between panels
+        g.setColour(juce::Colours::grey.withAlpha(0.4f));
+        g.drawVerticalLine(getWidth() / 2, 4.0f, static_cast<float>(getHeight() - 4));
+        g.setColour(juce::Colours::grey);
+        g.drawRect(getLocalBounds());
+    }
 }
 
 void MatchDrawer::resized()
 {
-    auto bounds = getLocalBounds().reduced(8);
-    auto topRow = bounds.removeFromTop(30);
-    refListLabel_.setBounds(topRow.removeFromLeft(200));
-    clearRefButton_.setBounds(topRow.removeFromRight(80));
+    auto bounds = getLocalBounds().reduced(6);
+    auto leftPanel = bounds.removeFromLeft(bounds.getWidth() / 2).reduced(2, 0);
+    auto rightPanel = bounds.reduced(2, 0);
 
-    bounds.removeFromTop(4);
-    auto midRow = bounds.removeFromTop(30);
-    learnButton_.setBounds(midRow.removeFromLeft(80));
-    statusLabel_.setBounds(midRow.removeFromLeft(150));
-    clearCapButton_.setBounds(midRow.removeFromRight(80));
+    // Left: Reference Files
+    refTitleLabel_.setBounds(leftPanel.removeFromTop(18));
+    leftPanel.removeFromTop(2);
+    auto leftBottom = leftPanel.removeFromBottom(26);
+    clearRefButton_.setBounds(leftBottom.removeFromRight(70));
+    analyzeRefsButton_.setBounds(leftBottom.removeFromRight(90));
+    refFilesLabel_.setBounds(leftPanel);
 
-    bounds.removeFromTop(4);
-    auto botRow = bounds.removeFromTop(30);
-    analyzeButton_.setBounds(botRow.removeFromLeft(80));
-    applyButton_.setBounds(botRow.removeFromLeft(80));
+    // Right: Capture
+    capTitleLabel_.setBounds(rightPanel.removeFromTop(18));
+    rightPanel.removeFromTop(2);
+    auto captureRow = rightPanel.removeFromTop(26);
+    learnButton_.setBounds(captureRow.removeFromLeft(70));
+    captureRow.removeFromLeft(4);
+    clearCapButton_.setBounds(captureRow.removeFromRight(70));
+    statusLabel_.setBounds(captureRow);
+    rightPanel.removeFromTop(4);
+    applyButton_.setBounds(rightPanel.removeFromTop(26).removeFromLeft(70));
 }
 
 } // namespace gui

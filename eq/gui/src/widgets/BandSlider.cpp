@@ -5,10 +5,14 @@ namespace gui
 
 BandSlider::BandSlider(int bandIndex, float frequency) : bandIndex_(bandIndex)
 {
+    slider_.setLookAndFeel(&sliderLF_);
     slider_.setSliderStyle(juce::Slider::LinearVertical);
-    slider_.setRange(-12.0, 12.0, 0.5);
+    slider_.setRange(-6.0, 6.0, 0.1);
     slider_.setValue(0.0, juce::dontSendNotification);
-    slider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    slider_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 50, 14);
+    slider_.setDoubleClickReturnValue(true, 0.0);
+    slider_.setNumDecimalPlacesToDisplay(1);
+    slider_.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     addAndMakeVisible(slider_);
 
     slider_.onValueChange = [this]()
@@ -32,6 +36,12 @@ BandSlider::BandSlider(int bandIndex, float frequency) : bandIndex_(bandIndex)
 void BandSlider::setGain(float gainDb)
 {
     slider_.setValue(gainDb, juce::dontSendNotification);
+}
+
+void BandSlider::setRange(float maxDb)
+{
+    slider_.setRange(-maxDb, maxDb, 0.1);
+    slider_.repaint();
 }
 
 float BandSlider::getGain() const

@@ -3,7 +3,8 @@
 namespace gui
 {
 
-ControlBar::ControlBar(eq_core::IEqModel &model) : model_(model)
+ControlBar::ControlBar(eq_core::IEqModel &model, juce::AudioParameterFloat &outputGainParam)
+    : model_(model), outputGainAttachment_(outputGainParam, outputGainSlider_)
 {
     titleLabel_.setFont(juce::FontOptions(18.0f, juce::Font::bold));
     addAndMakeVisible(titleLabel_);
@@ -39,6 +40,11 @@ ControlBar::ControlBar(eq_core::IEqModel &model) : model_(model)
     bypassButton_.onClick = [this]() { model_.setBypassed(bypassButton_.getToggleState()); };
     addAndMakeVisible(bypassButton_);
 
+    outputGainSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
+    outputGainSlider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 20);
+    outputGainSlider_.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    addAndMakeVisible(outputGainSlider_);
+
     // Strength/bypass sync from model
     juce::Component::SafePointer<ControlBar> safeThis(this);
 
@@ -70,7 +76,8 @@ void ControlBar::resized()
     auto bounds = getLocalBounds().reduced(4);
     titleLabel_.setBounds(bounds.removeFromLeft(100));
     bypassButton_.setBounds(bounds.removeFromRight(70));
-    strengthSlider_.setBounds(bounds.removeFromRight(200));
+    outputGainSlider_.setBounds(bounds.removeFromRight(160));
+    strengthSlider_.setBounds(bounds.removeFromRight(160));
     irSizeBox_.setBounds(bounds.removeFromRight(80));
     matchButton_.setBounds(bounds.removeFromRight(80));
 }

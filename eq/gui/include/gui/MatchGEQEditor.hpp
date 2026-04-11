@@ -5,6 +5,7 @@
 #include "eq_core/IMatchingStatus.hpp"
 
 #include <functional>
+#include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
 
@@ -19,7 +20,8 @@ class MatchGEQEditor : public juce::Component
 {
   public:
     MatchGEQEditor(eq_core::IEqModel &model, eq_core::IMatchingStatus &status,
-                   eq_core::IMatchingController &controller);
+                   eq_core::IMatchingController &controller,
+                   juce::AudioParameterFloat &outputGainParam);
     ~MatchGEQEditor() override;
 
     void resized() override;
@@ -27,6 +29,7 @@ class MatchGEQEditor : public juce::Component
     std::function<void(int irSize)> onIrSizeChanged;
 
   private:
+    eq_core::IMatchingStatus &status_;
     std::unique_ptr<ControlBar> controlBar_;
     std::unique_ptr<MatchDrawer> matchDrawer_;
     std::unique_ptr<EqPanel> eqPanel_;

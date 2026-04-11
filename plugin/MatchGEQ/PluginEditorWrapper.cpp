@@ -3,7 +3,7 @@
 PluginEditorWrapper::PluginEditorWrapper(PluginProcessor &processor)
     : AudioProcessorEditor(processor),
       editor_(processor.getEqModel(), processor.getMatchingStatus(),
-              processor.getMatchingController())
+              processor.getMatchingController(), processor.getOutputGainParam())
 {
     addAndMakeVisible(editor_);
     setSize(editor_.getWidth(), editor_.getHeight());

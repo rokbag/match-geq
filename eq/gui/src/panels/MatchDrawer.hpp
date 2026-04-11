@@ -18,21 +18,30 @@ class MatchDrawer : public juce::Component, public juce::FileDragAndDropTarget
 
     // FileDragAndDropTarget
     bool isInterestedInFileDrag(const juce::StringArray &files) override;
+    void fileDragEnter(const juce::StringArray &files, int x, int y) override;
+    void fileDragExit(const juce::StringArray &files) override;
     void filesDropped(const juce::StringArray &files, int x, int y) override;
 
   private:
     void updateStatusLabel();
 
+    bool isDragActive_ = false;
+    juce::StringArray refFileNames_;
     eq_core::IMatchingStatus &status_;
     eq_core::IMatchingController &controller_;
 
-    juce::TextButton learnButton_{"LEARN"};
-    juce::TextButton analyzeButton_{"Analyze"};
-    juce::TextButton applyButton_{"Apply"};
+    // Reference files panel (left)
+    juce::Label refTitleLabel_;
+    juce::Label refFilesLabel_;
+    juce::TextButton analyzeRefsButton_{"Analyze Refs"};
     juce::TextButton clearRefButton_{"Clear Ref"};
-    juce::TextButton clearCapButton_{"Clear Cap"};
+
+    // Capture panel (right)
+    juce::Label capTitleLabel_;
+    juce::TextButton learnButton_{"LEARN"};
     juce::Label statusLabel_;
-    juce::Label refListLabel_;
+    juce::TextButton clearCapButton_{"Clear Cap"};
+    juce::TextButton applyButton_{"Apply"};
 };
 
 } // namespace gui

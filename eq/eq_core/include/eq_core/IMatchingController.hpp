@@ -16,7 +16,7 @@ class IMatchingController
     virtual void toggleLearn() = 0;
     virtual void clearCapture() = 0;
 
-    virtual void analyze() = 0;
+    virtual void analyzeReferences() = 0;
     virtual void applyCorrection() = 0;
 };
 

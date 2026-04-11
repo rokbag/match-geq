@@ -1,5 +1,8 @@
 #pragma once
 
+#include "eq_core/BandParameters.hpp"
+
+#include <array>
 #include <functional>
 
 namespace eq_core
@@ -23,6 +26,9 @@ class IMatchingStatus
     virtual State getState() const = 0;
     virtual float getCapturedDurationSeconds() const = 0;
     virtual int getReferenceFileCount() const = 0;
+    virtual std::array<float, kNumBands> getLastCorrection() const = 0;
+    virtual std::array<float, kNumBands> getRefSpectrumBands() const = 0;
+    virtual bool hasRefSpectrum() const = 0;
     virtual void onStatusChanged(StatusCallback cb) = 0;
 };
 

@@ -9,7 +9,7 @@ namespace eq_core
 inline constexpr int kNumBands = 31;
 inline constexpr float kMinGainDb = -12.0f;
 inline constexpr float kMaxGainDb = 12.0f;
-inline constexpr float kGainStepDb = 0.5f;
+inline constexpr float kGainStepDb = 0.1f;
 inline constexpr float kDefaultGainDb = 0.0f;
 
 inline float quantizeGain(float gainDb)
