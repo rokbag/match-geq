@@ -3,6 +3,9 @@ add_library(gui)
 target_sources(gui
     PRIVATE
         src/MatchGEQEditor.cpp
+        src/theme/Colors.hpp
+        src/theme/MatchGEQLookAndFeel.hpp
+        src/theme/MatchGEQLookAndFeel.cpp
         src/widgets/BandSlider.hpp
         src/widgets/BandSlider.cpp
         src/widgets/EqCurveDisplay.hpp

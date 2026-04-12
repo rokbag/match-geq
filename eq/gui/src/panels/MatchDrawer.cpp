@@ -1,9 +1,11 @@
 #include "MatchDrawer.hpp"
 
+#include "theme/Colors.hpp"
+
 namespace gui
 {
 
-MatchDrawer::MatchDrawer(eq_core::IMatchingStatus &status, eq_core::IMatchingController &controller)
+MatchDrawer::MatchDrawer(eq_core::IMatchingStatus& status, eq_core::IMatchingController& controller)
     : status_(status), controller_(controller)
 {
     // Reference files panel
@@ -51,8 +53,7 @@ MatchDrawer::MatchDrawer(eq_core::IMatchingStatus &status, eq_core::IMatchingCon
             juce::MessageManager::callAsync(
                 [safeThis]()
                 {
-                    if (safeThis)
-                        safeThis->updateStatusLabel();
+                    if (safeThis) safeThis->updateStatusLabel();
                 });
         });
 }
@@ -62,60 +63,59 @@ void MatchDrawer::updateStatusLabel()
     using State = eq_core::IMatchingStatus::State;
     switch (status_.getState())
     {
-    case State::Idle:
-        statusLabel_.setText("Idle", juce::dontSendNotification);
-        break;
-    case State::Learning:
-        statusLabel_.setText("Learning...", juce::dontSendNotification);
-        break;
-    case State::Captured:
-        statusLabel_.setText(juce::String(status_.getCapturedDurationSeconds(), 1) + "s — add refs",
-                             juce::dontSendNotification);
-        break;
-    case State::Analyzing:
-        statusLabel_.setText("Analyzing...", juce::dontSendNotification);
-        break;
-    case State::Ready:
-        statusLabel_.setText("Ready", juce::dontSendNotification);
-        break;
-    case State::Error:
-        statusLabel_.setText("Error", juce::dontSendNotification);
-        break;
+        case State::Idle:
+            statusLabel_.setText("Idle", juce::dontSendNotification);
+            break;
+        case State::Learning:
+            statusLabel_.setText("Learning...", juce::dontSendNotification);
+            break;
+        case State::Captured:
+            statusLabel_.setText(
+                juce::String(status_.getCapturedDurationSeconds(), 1) + "s — add refs", juce::dontSendNotification);
+            break;
+        case State::Analyzing:
+            statusLabel_.setText("Analyzing...", juce::dontSendNotification);
+            break;
+        case State::Ready:
+            statusLabel_.setText("Ready", juce::dontSendNotification);
+            break;
+        case State::Error:
+            statusLabel_.setText("Error", juce::dontSendNotification);
+            break;
     }
 }
 
-void MatchDrawer::fileDragEnter(const juce::StringArray &, int, int)
+void MatchDrawer::fileDragEnter(const juce::StringArray&, int, int)
 {
     isDragActive_ = true;
     setMouseCursor(juce::MouseCursor::CopyingCursor);
     repaint();
 }
 
-void MatchDrawer::fileDragExit(const juce::StringArray &)
+void MatchDrawer::fileDragExit(const juce::StringArray&)
 {
     isDragActive_ = false;
     setMouseCursor(juce::MouseCursor::NormalCursor);
     repaint();
 }
 
-bool MatchDrawer::isInterestedInFileDrag(const juce::StringArray &files)
+bool MatchDrawer::isInterestedInFileDrag(const juce::StringArray& files)
 {
-    for (const auto &f : files)
+    for (const auto& f : files)
     {
         auto ext = juce::File(f).getFileExtension().toLowerCase();
-        if (ext == ".wav" || ext == ".aiff" || ext == ".aif" || ext == ".flac")
-            return true;
+        if (ext == ".wav" || ext == ".aiff" || ext == ".aif" || ext == ".flac") return true;
     }
     return false;
 }
 
-void MatchDrawer::filesDropped(const juce::StringArray &files, int, int)
+void MatchDrawer::filesDropped(const juce::StringArray& files, int, int)
 {
     isDragActive_ = false;
     setMouseCursor(juce::MouseCursor::NormalCursor);
     repaint();
 
-    for (const auto &f : files)
+    for (const auto& f : files)
     {
         auto file = juce::File(f);
         auto ext = file.getFileExtension().toLowerCase();
@@ -129,23 +129,23 @@ void MatchDrawer::filesDropped(const juce::StringArray &files, int, int)
     refFilesLabel_.setText(refFileNames_.joinIntoString("\n"), juce::dontSendNotification);
 }
 
-void MatchDrawer::paint(juce::Graphics &g)
+void MatchDrawer::paint(juce::Graphics& g)
 {
-    g.fillAll(getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId).darker(0.2f));
+    g.fillAll(colors::kPanelBackground);
 
     if (isDragActive_)
     {
-        g.setColour(juce::Colours::cornflowerblue.withAlpha(0.4f));
+        g.setColour(colors::kSliderActiveFill.withAlpha(0.3f));
         g.fillRect(getLocalBounds());
-        g.setColour(juce::Colours::cornflowerblue);
+        g.setColour(colors::kSliderActiveFill);
         g.drawRect(getLocalBounds(), 2);
     }
     else
     {
         // Divider between panels
-        g.setColour(juce::Colours::grey.withAlpha(0.4f));
+        g.setColour(colors::kGridMajor);
         g.drawVerticalLine(getWidth() / 2, 4.0f, static_cast<float>(getHeight() - 4));
-        g.setColour(juce::Colours::grey);
+        g.setColour(colors::kSliderBorder);
         g.drawRect(getLocalBounds());
     }
 }

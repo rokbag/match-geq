@@ -1,6 +1,7 @@
 #include "EqPanel.hpp"
 
 #include "eq_core/FrequencyTable.hpp"
+#include "theme/Colors.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +9,7 @@
 namespace gui
 {
 
-EqPanel::EqPanel(eq_core::IEqModel &model) : model_(model)
+EqPanel::EqPanel(eq_core::IEqModel& model) : model_(model)
 {
     for (int i = 0; i < eq_core::kNumBands; ++i)
     {
@@ -59,8 +60,7 @@ EqPanel::EqPanel(eq_core::IEqModel &model) : model_(model)
             juce::MessageManager::callAsync(
                 [safeThis, bandIndex, gainDb]()
                 {
-                    if (safeThis == nullptr)
-                        return;
+                    if (safeThis == nullptr) return;
                     safeThis->sliders_[bandIndex]->setGain(gainDb);
                     // Update curve
                     std::array<float, eq_core::kNumBands> gains;
@@ -76,8 +76,7 @@ EqPanel::EqPanel(eq_core::IEqModel &model) : model_(model)
             juce::MessageManager::callAsync(
                 [safeThis, g = std::vector<float>(gains.begin(), gains.end())]()
                 {
-                    if (safeThis == nullptr)
-                        return;
+                    if (safeThis == nullptr) return;
                     for (int i = 0; i < eq_core::kNumBands; ++i)
                         safeThis->sliders_[i]->setGain(g[i]);
                     safeThis->curveDisplay_.updateGains(g);
@@ -90,8 +89,7 @@ EqPanel::EqPanel(eq_core::IEqModel &model) : model_(model)
             juce::MessageManager::callAsync(
                 [safeThis, strength]()
                 {
-                    if (safeThis == nullptr)
-                        return;
+                    if (safeThis == nullptr) return;
                     safeThis->curveDisplay_.updateStrength(strength);
                 });
         });
@@ -123,16 +121,9 @@ void EqPanel::resized()
     }
 }
 
-void EqPanel::paint(juce::Graphics &g)
+void EqPanel::paint(juce::Graphics& g)
 {
-    if (sliderArea_.isEmpty())
-        return;
-
-    // Track area: full slider height minus the 16px frequency label at bottom
-    float trackTop = static_cast<float>(sliderArea_.getY());
-    float trackBottom = static_cast<float>(sliderArea_.getBottom()) - 16.0f;
-    float centerY = (trackTop + trackBottom) * 0.5f;
-    float halfHeight = (trackBottom - trackTop) * 0.5f;
+    if (sliderArea_.isEmpty() || sliders_[0] == nullptr) return;
 
     float step = (currentMaxDb_ >= 10.0f) ? 3.0f : 2.0f;
 
@@ -140,18 +131,17 @@ void EqPanel::paint(juce::Graphics &g)
 
     for (float db = -currentMaxDb_; db <= currentMaxDb_ + 0.01f; db += step)
     {
-        float y = centerY - (db / currentMaxDb_) * halfHeight;
+        float y = sliders_[0]->getYForGain(db);
         bool isZero = (std::abs(db) < 0.01f);
 
-        g.setColour(juce::Colours::grey.withAlpha(isZero ? 0.5f : 0.2f));
-        g.drawHorizontalLine(static_cast<int>(y),
-                             static_cast<float>(sliderArea_.getX()),
-                             static_cast<float>(sliderArea_.getRight()));
+        g.setColour(isZero ? juce::Colours::white.withAlpha(0.25f) : colors::kGridMajor);
+        g.drawHorizontalLine(
+            static_cast<int>(y), static_cast<float>(sliderArea_.getX()), static_cast<float>(sliderArea_.getRight()));
 
         juce::String label = isZero ? "0" : (db > 0 ? "+" : "") + juce::String(static_cast<int>(db));
-        g.setColour(juce::Colours::grey.withAlpha(0.7f));
-        g.drawText(label, 0, static_cast<int>(y) - 6, kScaleLabelWidth - 2, 12,
-                   juce::Justification::centredRight, false);
+        g.setColour(colors::kTextSecondary);
+        g.drawText(
+            label, 0, static_cast<int>(y) - 6, kScaleLabelWidth - 2, 12, juce::Justification::centredRight, false);
     }
 }
 

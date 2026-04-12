@@ -8,25 +8,19 @@ namespace gui
 
 class BandSlider : public juce::Component
 {
-  public:
+public:
     BandSlider(int bandIndex, float frequency);
-    ~BandSlider() override { slider_.setLookAndFeel(nullptr); }
 
     void setGain(float gainDb);
     float getGain() const;
     void setRange(float maxDb);
+    float getYForGain(float gainDb) const;
 
     std::function<void(float gainDb)> onGainChanged;
 
     void resized() override;
 
-  private:
-    struct SmallFontLF : juce::LookAndFeel_V4
-    {
-        juce::Font getLabelFont(juce::Label&) override { return juce::Font(juce::FontOptions(11.0f)); }
-    };
-
-    SmallFontLF sliderLF_;
+private:
     juce::Slider slider_;
     juce::Label freqLabel_;
     int bandIndex_;

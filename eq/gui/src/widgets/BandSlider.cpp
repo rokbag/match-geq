@@ -5,7 +5,6 @@ namespace gui
 
 BandSlider::BandSlider(int bandIndex, float frequency) : bandIndex_(bandIndex)
 {
-    slider_.setLookAndFeel(&sliderLF_);
     slider_.setSliderStyle(juce::Slider::LinearVertical);
     slider_.setRange(-6.0, 6.0, 0.1);
     slider_.setValue(0.0, juce::dontSendNotification);
@@ -17,8 +16,7 @@ BandSlider::BandSlider(int bandIndex, float frequency) : bandIndex_(bandIndex)
 
     slider_.onValueChange = [this]()
     {
-        if (onGainChanged)
-            onGainChanged(static_cast<float>(slider_.getValue()));
+        if (onGainChanged) onGainChanged(static_cast<float>(slider_.getValue()));
     };
 
     juce::String label;
@@ -47,6 +45,11 @@ void BandSlider::setRange(float maxDb)
 float BandSlider::getGain() const
 {
     return static_cast<float>(slider_.getValue());
+}
+
+float BandSlider::getYForGain(float gainDb) const
+{
+    return static_cast<float>(getY() + slider_.getY()) + slider_.getPositionOfValue(gainDb);
 }
 
 void BandSlider::resized()
