@@ -50,14 +50,22 @@ MatchGEQEditor::MatchGEQEditor(
         float newMax = (eqPanel_->getMaxDb() == 6.0f) ? 12.0f : 6.0f;
         eqPanel_->setRange(newMax);
         curveDisplay_->setDisplayRange(newMax);
-        bottomStrip_->setRangeText(newMax == 6.0f ? juce::String(u8"\u00b16 dB") : juce::String(u8"\u00b112 dB"));
+        bottomStrip_->setRangeText(
+            newMax == 6.0f ? juce::String(juce::CharPointer_UTF8("\u00b16 dB"))
+                           : juce::String(juce::CharPointer_UTF8("\u00b112 dB")));
     };
 
     bottomStrip_->onMatchToggled = [this]()
     {
-        drawerVisible_ = !drawerVisible_;
-        matchDrawer_->setVisible(drawerVisible_);
-        resized();
+        if (drawerVisible_)
+            closeDrawer();
+        else
+            openDrawer();
+    };
+
+    matchDrawer_->onIrSizeChanged = [this](int size)
+    {
+        if (onIrSizeChanged) onIrSizeChanged(size);
     };
 
     // Model callbacks — update curveDisplay_ and dbStrip_
@@ -141,6 +149,21 @@ MatchGEQEditor::~MatchGEQEditor()
 void MatchGEQEditor::paint(juce::Graphics& g)
 {
     g.fillAll(findColour(juce::ResizableWindow::backgroundColourId));
+
+    // Section separators
+    constexpr int kControlBarH = 36;
+    constexpr int kCurveH = 220;
+    constexpr int kFreqLabelsH = 16;
+    constexpr int kDbStripH = 14;
+    constexpr int kBottomStripH = 34;
+    float w = static_cast<float>(getWidth());
+    g.setColour(juce::Colour(0x26FFFFFF)); // ~15% white
+
+    g.drawHorizontalLine(kControlBarH, 0.0f, w);
+    g.drawHorizontalLine(kControlBarH + kCurveH, 0.0f, w);
+    g.drawHorizontalLine(kControlBarH + kCurveH + kFreqLabelsH, 0.0f, w);
+    g.drawHorizontalLine(getHeight() - kBottomStripH - kDbStripH, 0.0f, w);
+    g.drawHorizontalLine(getHeight() - kBottomStripH, 0.0f, w);
 }
 
 void MatchGEQEditor::resized()
@@ -152,6 +175,8 @@ void MatchGEQEditor::resized()
     constexpr int kBottomStripH = 34;
     constexpr int kDrawerH = 140;
     constexpr int kScaleW = 24;
+
+    animator_.cancelAllAnimations(true);
 
     auto bounds = getLocalBounds();
 
@@ -170,6 +195,70 @@ void MatchGEQEditor::resized()
 
     dbStrip_->setBounds(dbRow.withTrimmedLeft(kScaleW));
     bottomStrip_->setBounds(bottomRow);
+}
+
+void MatchGEQEditor::openDrawer()
+{
+    constexpr int kControlBarH = 36;
+    constexpr int kCurveH = 220;
+    constexpr int kFreqLabelsH = 16;
+    constexpr int kDbStripH = 14;
+    constexpr int kBottomStripH = 34;
+    constexpr int kDrawerH = 140;
+
+    drawerVisible_ = true;
+    matchDrawer_->setVisible(true);
+
+    // Compute the area below fixed top sections and above fixed bottom sections
+    auto area = getLocalBounds();
+    area.removeFromTop(kControlBarH + kCurveH + kFreqLabelsH);
+    area.removeFromBottom(kDbStripH + kBottomStripH);
+    // area = full slider+drawer area (e.g. y=272, h=300 for 620px editor)
+
+    auto drawerFinal = area.removeFromBottom(kDrawerH); // e.g. y=432, h=140
+    auto eqFinal = area; // e.g. y=272, h=160
+
+    // Drawer starts off-screen below (just below the dbStrip start)
+    matchDrawer_->setBounds(drawerFinal.translated(0, kDrawerH));
+    matchDrawer_->setAlpha(0.0f);
+
+    animator_.animateComponent(matchDrawer_.get(), drawerFinal, 1.0f, 200, false, 0.85, 1.0);
+    animator_.animateComponent(eqPanel_.get(), eqFinal, 1.0f, 200, false, 0.85, 1.0);
+}
+
+void MatchGEQEditor::closeDrawer()
+{
+    constexpr int kControlBarH = 36;
+    constexpr int kCurveH = 220;
+    constexpr int kFreqLabelsH = 16;
+    constexpr int kDbStripH = 14;
+    constexpr int kBottomStripH = 34;
+    constexpr int kDrawerH = 140;
+
+    // Compute the full slider area (closed state)
+    auto area = getLocalBounds();
+    area.removeFromTop(kControlBarH + kCurveH + kFreqLabelsH);
+    area.removeFromBottom(kDbStripH + kBottomStripH);
+    auto eqFinal = area; // full height, no drawer
+
+    // Drawer slides down and fades out
+    auto drawerOff = matchDrawer_->getBounds().translated(0, kDrawerH);
+
+    animator_.animateComponent(matchDrawer_.get(), drawerOff, 0.0f, 200, false, 0.85, 1.0);
+    animator_.animateComponent(eqPanel_.get(), eqFinal, 1.0f, 200, false, 0.85, 1.0);
+
+    juce::Timer::callAfterDelay(
+        210,
+        [safeThis = juce::Component::SafePointer<MatchGEQEditor>(this)]()
+        {
+            if (safeThis)
+            {
+                safeThis->drawerVisible_ = false;
+                safeThis->matchDrawer_->setVisible(false);
+                safeThis->matchDrawer_->setAlpha(1.0f);
+                safeThis->resized();
+            }
+        });
 }
 
 } // namespace gui

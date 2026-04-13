@@ -15,7 +15,10 @@ void FrequencyLabels::paint(juce::Graphics& g)
     int numBands = static_cast<int>(eq_core::kIsoFrequencies.size());
     float colWidth = static_cast<float>(bounds.getWidth()) / numBands;
 
-    for (int i = 0; i < numBands; ++i)
+    // Skip every other label when columns are too narrow to fit text
+    int step = (colWidth < 22.0f) ? 2 : 1;
+
+    for (int i = 0; i < numBands; i += step)
     {
         float freq = eq_core::kIsoFrequencies[i];
         juce::String label;
@@ -28,7 +31,7 @@ void FrequencyLabels::paint(juce::Graphics& g)
             label,
             static_cast<int>(i * colWidth),
             0,
-            static_cast<int>(colWidth),
+            static_cast<int>(colWidth * step),
             bounds.getHeight(),
             juce::Justification::centred,
             false);

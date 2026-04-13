@@ -39,6 +39,9 @@ public:
     std::function<void(int irSize)> onIrSizeChanged;
 
 private:
+    void openDrawer();
+    void closeDrawer();
+
     eq_core::IEqModel& model_;
     eq_core::IMatchingStatus& status_;
     std::unique_ptr<MatchGEQLookAndFeel> lookAndFeel_;
@@ -49,7 +52,9 @@ private:
     std::unique_ptr<DbValueStrip> dbStrip_;
     std::unique_ptr<BottomStrip> bottomStrip_;
     std::unique_ptr<MatchDrawer> matchDrawer_;
+    juce::ComponentAnimator animator_;
     bool drawerVisible_ = false;
+    juce::TooltipWindow tooltipWindow_{this, 700};
 };
 
 } // namespace gui

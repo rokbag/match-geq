@@ -20,7 +20,7 @@ public:
 
 private:
     juce::TextButton resetButton_{"Reset"};
-    juce::TextButton rangeButton_{"±6 dB"};
+    juce::TextButton rangeButton_;
     juce::TextButton matchButton_{"Match Panel"};
 };
 

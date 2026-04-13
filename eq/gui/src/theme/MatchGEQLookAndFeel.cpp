@@ -78,15 +78,12 @@ void MatchGEQLookAndFeel::drawLinearSlider(
         g.setColour(juce::Colours::black.withAlpha(0.5f));
         g.fillRoundedRectangle(thumbRect.translated(0, 1).expanded(0.5f), 2.0f);
 
-        // Body gradient
+        // Body gradient — brighter on hover/drag
+        bool hovered = slider.isMouseOverOrDragging();
+        auto thumbTop = hovered ? colors::kSliderThumbTop.brighter(0.18f) : colors::kSliderThumbTop;
+        auto thumbBot = hovered ? colors::kSliderThumbBot.brighter(0.13f) : colors::kSliderThumbBot;
         juce::ColourGradient bodyGrad(
-            colors::kSliderThumbTop,
-            thumbRect.getX(),
-            thumbRect.getY(),
-            colors::kSliderThumbBot,
-            thumbRect.getX(),
-            thumbRect.getBottom(),
-            false);
+            thumbTop, thumbRect.getX(), thumbRect.getY(), thumbBot, thumbRect.getX(), thumbRect.getBottom(), false);
         g.setGradientFill(bodyGrad);
         g.fillRoundedRectangle(thumbRect, 2.0f);
 
@@ -155,17 +152,17 @@ void MatchGEQLookAndFeel::drawLinearSlider(
 void MatchGEQLookAndFeel::drawButtonBackground(
     juce::Graphics& g,
     juce::Button& button,
-    const juce::Colour&,
+    const juce::Colour& backgroundColour,
     bool isHighlighted,
     bool isDown)
 {
     auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
-    auto baseColour = colors::kButtonBackground;
+    auto baseColour = backgroundColour.withAlpha(1.0f);
 
     if (isDown)
         baseColour = baseColour.brighter(0.1f);
     else if (isHighlighted)
-        baseColour = baseColour.brighter(0.05f);
+        baseColour = baseColour.brighter(0.07f);
 
     g.setColour(baseColour);
     g.fillRoundedRectangle(bounds, 4.0f);

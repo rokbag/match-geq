@@ -13,12 +13,14 @@ class ControlBar : public juce::Component
 public:
     ControlBar(eq_core::IEqModel& model, juce::AudioParameterFloat& outputGainParam);
 
+    void paint(juce::Graphics& g) override;
     void resized() override;
 
 private:
     eq_core::IEqModel& model_;
     juce::Label titleLabel_{"title", "MatchGEQ"};
     juce::ToggleButton bypassButton_{"Bypass"};
+    juce::Label outLabel_{"out", "OUT"};
     juce::Slider outputGainSlider_;
     juce::SliderParameterAttachment outputGainAttachment_;
 };

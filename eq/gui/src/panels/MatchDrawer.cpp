@@ -5,22 +5,27 @@
 namespace gui
 {
 
+static constexpr int kIrSizes[] = {512, 1024, 2048, 4096, 8192};
+
 MatchDrawer::MatchDrawer(
     eq_core::IEqModel& model,
     eq_core::IMatchingStatus& status,
     eq_core::IMatchingController& controller)
     : model_(model), status_(status), controller_(controller)
 {
-    // Reference files panel
-    refTitleLabel_.setText("Reference Files", juce::dontSendNotification);
-    refTitleLabel_.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+    // --- Reference panel ---
+    refTitleLabel_.setText("REFERENCE FILES", juce::dontSendNotification);
+    refTitleLabel_.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+    refTitleLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
     addAndMakeVisible(refTitleLabel_);
 
-    refFilesLabel_.setFont(juce::FontOptions(10.0f));
+    refFilesLabel_.setFont(juce::FontOptions(9.5f));
     refFilesLabel_.setJustificationType(juce::Justification::topLeft);
+    refFilesLabel_.setColour(juce::Label::textColourId, colors::kTextPrimary);
     addAndMakeVisible(refFilesLabel_);
 
     analyzeRefsButton_.onClick = [this]() { controller_.analyzeReferences(); };
+    analyzeRefsButton_.setTooltip("Analyze loaded reference files");
     addAndMakeVisible(analyzeRefsButton_);
 
     clearRefButton_.onClick = [this]()
@@ -28,40 +33,70 @@ MatchDrawer::MatchDrawer(
         controller_.clearReferenceFiles();
         refFilesLabel_.setText("", juce::dontSendNotification);
         refFileNames_.clear();
+        resized();
+        repaint();
     };
+    clearRefButton_.setTooltip("Clear reference files");
     addAndMakeVisible(clearRefButton_);
 
-    // Capture panel
-    capTitleLabel_.setText("Capture", juce::dontSendNotification);
-    capTitleLabel_.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+    // --- Capture panel ---
+    capTitleLabel_.setText("CAPTURE", juce::dontSendNotification);
+    capTitleLabel_.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+    capTitleLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
     addAndMakeVisible(capTitleLabel_);
 
     learnButton_.onClick = [this]() { controller_.toggleLearn(); };
+    learnButton_.setTooltip("Start / stop capturing audio for analysis");
     addAndMakeVisible(learnButton_);
 
+    statusLabel_.setFont(juce::FontOptions(9.5f));
+    statusLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
     addAndMakeVisible(statusLabel_);
 
     clearCapButton_.onClick = [this]() { controller_.clearCapture(); };
+    clearCapButton_.setTooltip("Clear captured audio");
     addAndMakeVisible(clearCapButton_);
 
     applyButton_.onClick = [this]() { controller_.applyCorrection(); };
+    applyButton_.setTooltip("Apply EQ correction based on match result");
+    applyButton_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF00B4D8));
+    applyButton_.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
     addAndMakeVisible(applyButton_);
 
-    // Strength
+    // --- Strength ---
     strengthLabel_.setText("Strength:", juce::dontSendNotification);
-    strengthLabel_.setFont(juce::FontOptions(10.0f));
+    strengthLabel_.setFont(juce::FontOptions(9.5f));
+    strengthLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
     addAndMakeVisible(strengthLabel_);
 
     strengthSlider_.setRange(0.0, 100.0, 1.0);
     strengthSlider_.setValue(model_.getStrength() * 100.0, juce::dontSendNotification);
     strengthSlider_.setTextValueSuffix("%");
     strengthSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
-    strengthSlider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 20);
+    strengthSlider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 44, 18);
     strengthSlider_.onValueChange = [this]()
     { model_.setStrength(static_cast<float>(strengthSlider_.getValue()) / 100.0f); };
     addAndMakeVisible(strengthSlider_);
 
+    // --- IR size ---
+    irSizeLabel_.setText("IR:", juce::dontSendNotification);
+    irSizeLabel_.setFont(juce::FontOptions(9.5f));
+    irSizeLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
+    addAndMakeVisible(irSizeLabel_);
+
+    for (int i = 0; i < 5; ++i)
+        irSizeCombo_.addItem(juce::String(kIrSizes[i]), i + 1);
+    irSizeCombo_.setSelectedId(4, juce::dontSendNotification); // default 4096
+    irSizeCombo_.onChange = [this]()
+    {
+        int id = irSizeCombo_.getSelectedId();
+        if (id >= 1 && id <= 5 && onIrSizeChanged) onIrSizeChanged(kIrSizes[id - 1]);
+    };
+    addAndMakeVisible(irSizeCombo_);
+
+    // --- Callbacks ---
     updateStatusLabel();
+    updateLearnButton();
 
     juce::Component::SafePointer<MatchDrawer> safeThis(this);
 
@@ -71,7 +106,11 @@ MatchDrawer::MatchDrawer(
             juce::MessageManager::callAsync(
                 [safeThis]()
                 {
-                    if (safeThis) safeThis->updateStatusLabel();
+                    if (safeThis)
+                    {
+                        safeThis->updateStatusLabel();
+                        safeThis->updateLearnButton();
+                    }
                 });
         });
 
@@ -84,6 +123,11 @@ MatchDrawer::MatchDrawer(
                     if (safeThis) safeThis->strengthSlider_.setValue(s * 100.0, juce::dontSendNotification);
                 });
         });
+}
+
+MatchDrawer::~MatchDrawer()
+{
+    stopTimer();
 }
 
 void MatchDrawer::updateStatusLabel()
@@ -99,7 +143,7 @@ void MatchDrawer::updateStatusLabel()
             break;
         case State::Captured:
             statusLabel_.setText(
-                juce::String(status_.getCapturedDurationSeconds(), 1) + "s — add refs", juce::dontSendNotification);
+                juce::String(status_.getCapturedDurationSeconds(), 1) + "s captured", juce::dontSendNotification);
             break;
         case State::Analyzing:
             statusLabel_.setText("Analyzing...", juce::dontSendNotification);
@@ -111,6 +155,146 @@ void MatchDrawer::updateStatusLabel()
             statusLabel_.setText("Error", juce::dontSendNotification);
             break;
     }
+}
+
+void MatchDrawer::updateLearnButton()
+{
+    bool learning = status_.getState() == eq_core::IMatchingStatus::State::Learning;
+    if (learning)
+    {
+        if (!isTimerRunning()) startTimer(500);
+    }
+    else
+    {
+        stopTimer();
+        learnPulseOn_ = false;
+        learnButton_.setColour(juce::TextButton::buttonColourId, colors::kButtonBackground);
+    }
+    repaint();
+}
+
+void MatchDrawer::timerCallback()
+{
+    learnPulseOn_ = !learnPulseOn_;
+    learnButton_.setColour(
+        juce::TextButton::buttonColourId, learnPulseOn_ ? colors::kLearnActive : colors::kLearnActive.darker(0.4f));
+}
+
+void MatchDrawer::paintDropZone(juce::Graphics& g)
+{
+    auto b = dropZoneBounds_.toFloat();
+
+    if (isDragActive_)
+    {
+        g.setColour(colors::kSliderActiveFill.withAlpha(0.25f));
+        g.fillRoundedRectangle(b, 4.0f);
+        g.setColour(juce::Colour(0xFF00B4D8));
+        g.drawRoundedRectangle(b, 4.0f, 1.5f);
+        return;
+    }
+
+    if (!refFileNames_.isEmpty())
+    {
+        // Files present — subtle border only
+        g.setColour(colors::kSliderBorder);
+        g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
+        return;
+    }
+
+    // Empty — dashed border + hint text
+    auto inner = b.reduced(1.0f);
+    float dash[2] = {5.0f, 4.0f};
+    g.setColour(colors::kTextSecondary.withAlpha(0.4f));
+    g.drawDashedLine({inner.getX(), inner.getY(), inner.getRight(), inner.getY()}, dash, 2, 1.0f);
+    g.drawDashedLine({inner.getRight(), inner.getY(), inner.getRight(), inner.getBottom()}, dash, 2, 1.0f);
+    g.drawDashedLine({inner.getRight(), inner.getBottom(), inner.getX(), inner.getBottom()}, dash, 2, 1.0f);
+    g.drawDashedLine({inner.getX(), inner.getBottom(), inner.getX(), inner.getY()}, dash, 2, 1.0f);
+
+    g.setColour(colors::kTextSecondary.withAlpha(0.5f));
+    g.setFont(juce::FontOptions(9.5f));
+    g.drawText("Drop audio files here", dropZoneBounds_, juce::Justification::centred);
+}
+
+void MatchDrawer::paint(juce::Graphics& g)
+{
+    // Subtle gradient background
+    juce::ColourGradient grad(
+        colors::kHeaderTop, 0.0f, 0.0f, colors::kHeaderBottom, 0.0f, static_cast<float>(getHeight()), false);
+    g.setGradientFill(grad);
+    g.fillRect(getLocalBounds());
+
+    // Top separator line
+    g.setColour(colors::kSliderBorder);
+    g.drawHorizontalLine(0, 0.0f, static_cast<float>(getWidth()));
+
+    // Center divider
+    int midX = getWidth() / 2;
+    g.setColour(colors::kGridMajor);
+    g.drawVerticalLine(midX, 8.0f, static_cast<float>(getHeight() - 8));
+
+    paintDropZone(g);
+}
+
+void MatchDrawer::resized()
+{
+    auto b = getLocalBounds().reduced(8);
+    int halfW = b.getWidth() / 2 - 4;
+
+    auto leftPanel = b.removeFromLeft(halfW);
+    b.removeFromLeft(8); // center gap
+    auto rightPanel = b;
+
+    // --- Left: Reference Files ---
+    refTitleLabel_.setBounds(leftPanel.removeFromTop(13));
+    leftPanel.removeFromTop(3);
+
+    auto leftButtons = leftPanel.removeFromBottom(24);
+    clearRefButton_.setBounds(leftButtons.removeFromRight(50));
+    leftButtons.removeFromRight(4);
+    analyzeRefsButton_.setBounds(leftButtons.removeFromRight(60));
+    leftPanel.removeFromBottom(4);
+
+    dropZoneBounds_ = leftPanel;
+    refFilesLabel_.setBounds(refFileNames_.isEmpty() ? juce::Rectangle<int>{} : leftPanel.reduced(4));
+
+    // --- Right: Capture ---
+    capTitleLabel_.setBounds(rightPanel.removeFromTop(13));
+    rightPanel.removeFromTop(3);
+
+    // [LEARN] [status] [Clear]
+    auto learnRow = rightPanel.removeFromTop(24);
+    learnButton_.setBounds(learnRow.removeFromLeft(56));
+    learnRow.removeFromLeft(4);
+    clearCapButton_.setBounds(learnRow.removeFromRight(46));
+    statusLabel_.setBounds(learnRow);
+    rightPanel.removeFromTop(4);
+
+    // [APPLY MATCH]
+    applyButton_.setBounds(rightPanel.removeFromTop(28));
+    rightPanel.removeFromTop(6);
+
+    // Strength
+    auto strengthRow = rightPanel.removeFromTop(20);
+    strengthLabel_.setBounds(strengthRow.removeFromLeft(52));
+    strengthSlider_.setBounds(strengthRow);
+    rightPanel.removeFromTop(4);
+
+    // IR size
+    auto irRow = rightPanel.removeFromTop(20);
+    irSizeLabel_.setBounds(irRow.removeFromLeft(22));
+    irSizeCombo_.setBounds(irRow.removeFromLeft(72));
+}
+
+// --- Drag and drop ---
+
+bool MatchDrawer::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    for (const auto& f : files)
+    {
+        auto ext = juce::File(f).getFileExtension().toLowerCase();
+        if (ext == ".wav" || ext == ".aiff" || ext == ".aif" || ext == ".flac") return true;
+    }
+    return false;
 }
 
 void MatchDrawer::fileDragEnter(const juce::StringArray&, int, int)
@@ -127,21 +311,10 @@ void MatchDrawer::fileDragExit(const juce::StringArray&)
     repaint();
 }
 
-bool MatchDrawer::isInterestedInFileDrag(const juce::StringArray& files)
-{
-    for (const auto& f : files)
-    {
-        auto ext = juce::File(f).getFileExtension().toLowerCase();
-        if (ext == ".wav" || ext == ".aiff" || ext == ".aif" || ext == ".flac") return true;
-    }
-    return false;
-}
-
 void MatchDrawer::filesDropped(const juce::StringArray& files, int, int)
 {
     isDragActive_ = false;
     setMouseCursor(juce::MouseCursor::NormalCursor);
-    repaint();
 
     for (const auto& f : files)
     {
@@ -154,61 +327,11 @@ void MatchDrawer::filesDropped(const juce::StringArray& files, int, int)
         }
     }
 
-    refFilesLabel_.setText(refFileNames_.joinIntoString("\n"), juce::dontSendNotification);
-}
+    if (!refFileNames_.isEmpty())
+        refFilesLabel_.setText(refFileNames_.joinIntoString("\n"), juce::dontSendNotification);
 
-void MatchDrawer::paint(juce::Graphics& g)
-{
-    g.fillAll(colors::kPanelBackground);
-
-    if (isDragActive_)
-    {
-        g.setColour(colors::kSliderActiveFill.withAlpha(0.3f));
-        g.fillRect(getLocalBounds());
-        g.setColour(colors::kSliderActiveFill);
-        g.drawRect(getLocalBounds(), 2);
-    }
-    else
-    {
-        g.setColour(colors::kGridMajor);
-        g.drawVerticalLine(getWidth() / 2, 4.0f, static_cast<float>(getHeight() - 4));
-        g.setColour(colors::kSliderBorder);
-        g.drawRect(getLocalBounds());
-    }
-}
-
-void MatchDrawer::resized()
-{
-    auto bounds = getLocalBounds().reduced(6);
-
-    // Bottom row: Strength slider
-    auto strengthRow = bounds.removeFromBottom(26);
-    strengthLabel_.setBounds(strengthRow.removeFromLeft(60));
-    strengthSlider_.setBounds(strengthRow);
-
-    bounds.removeFromBottom(2);
-
-    auto leftPanel = bounds.removeFromLeft(bounds.getWidth() / 2).reduced(2, 0);
-    auto rightPanel = bounds.reduced(2, 0);
-
-    // Left: Reference Files
-    refTitleLabel_.setBounds(leftPanel.removeFromTop(18));
-    leftPanel.removeFromTop(2);
-    auto leftBottom = leftPanel.removeFromBottom(26);
-    clearRefButton_.setBounds(leftBottom.removeFromRight(70));
-    analyzeRefsButton_.setBounds(leftBottom.removeFromRight(90));
-    refFilesLabel_.setBounds(leftPanel);
-
-    // Right: Capture
-    capTitleLabel_.setBounds(rightPanel.removeFromTop(18));
-    rightPanel.removeFromTop(2);
-    auto captureRow = rightPanel.removeFromTop(26);
-    learnButton_.setBounds(captureRow.removeFromLeft(70));
-    captureRow.removeFromLeft(4);
-    clearCapButton_.setBounds(captureRow.removeFromRight(70));
-    statusLabel_.setBounds(captureRow);
-    rightPanel.removeFromTop(4);
-    applyButton_.setBounds(rightPanel.removeFromTop(26).removeFromLeft(70));
+    resized(); // update drop zone / file list visibility
+    repaint();
 }
 
 } // namespace gui

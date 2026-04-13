@@ -4,15 +4,17 @@
 #include "eq_core/IMatchingController.hpp"
 #include "eq_core/IMatchingStatus.hpp"
 
+#include <functional>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace gui
 {
 
-class MatchDrawer : public juce::Component, public juce::FileDragAndDropTarget
+class MatchDrawer : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     MatchDrawer(eq_core::IEqModel& model, eq_core::IMatchingStatus& status, eq_core::IMatchingController& controller);
+    ~MatchDrawer() override;
 
     void resized() override;
     void paint(juce::Graphics& g) override;
@@ -23,31 +25,41 @@ public:
     void fileDragExit(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
 
+    std::function<void(int irSize)> onIrSizeChanged;
+
 private:
     void updateStatusLabel();
+    void updateLearnButton();
+    void paintDropZone(juce::Graphics& g);
+    void timerCallback() override;
 
     bool isDragActive_ = false;
+    bool learnPulseOn_ = false;
+    juce::Rectangle<int> dropZoneBounds_;
     juce::StringArray refFileNames_;
+
     eq_core::IEqModel& model_;
     eq_core::IMatchingStatus& status_;
     eq_core::IMatchingController& controller_;
 
-    // Reference files panel (left)
+    // Reference panel (left)
     juce::Label refTitleLabel_;
     juce::Label refFilesLabel_;
-    juce::TextButton analyzeRefsButton_{"Analyze Refs"};
-    juce::TextButton clearRefButton_{"Clear Ref"};
+    juce::TextButton analyzeRefsButton_{"Analyze"};
+    juce::TextButton clearRefButton_{"Clear"};
 
     // Capture panel (right)
     juce::Label capTitleLabel_;
     juce::TextButton learnButton_{"LEARN"};
     juce::Label statusLabel_;
-    juce::TextButton clearCapButton_{"Clear Cap"};
-    juce::TextButton applyButton_{"Apply"};
+    juce::TextButton clearCapButton_{"Clear"};
+    juce::TextButton applyButton_{"Apply Match"};
 
-    // Strength (bottom)
+    // Controls
     juce::Label strengthLabel_;
     juce::Slider strengthSlider_;
+    juce::Label irSizeLabel_;
+    juce::ComboBox irSizeCombo_;
 };
 
 } // namespace gui

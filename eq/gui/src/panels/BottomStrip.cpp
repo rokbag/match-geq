@@ -9,18 +9,22 @@ BottomStrip::BottomStrip()
     {
         if (onReset) onReset();
     };
+    resetButton_.setTooltip("Reset all bands to 0 dB");
     addAndMakeVisible(resetButton_);
 
+    rangeButton_.setButtonText(juce::String(juce::CharPointer_UTF8("\u00b16 dB")));
     rangeButton_.onClick = [this]()
     {
         if (onRangeToggled) onRangeToggled();
     };
+    rangeButton_.setTooltip(juce::String(juce::CharPointer_UTF8("Toggle \u00b16 / \u00b112 dB range")));
     addAndMakeVisible(rangeButton_);
 
     matchButton_.onClick = [this]()
     {
         if (onMatchToggled) onMatchToggled();
     };
+    matchButton_.setTooltip("Open / close Match panel");
     addAndMakeVisible(matchButton_);
 }
 
