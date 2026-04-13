@@ -8,6 +8,7 @@ target_sources(eq_core
         include/eq_core/IEqModel.hpp
         include/eq_core/IMatchingStatus.hpp
         include/eq_core/IMatchingController.hpp
+        include/eq_core/IRealtimeSpectrum.hpp
         include/eq_core/EqModel.hpp
 )
 

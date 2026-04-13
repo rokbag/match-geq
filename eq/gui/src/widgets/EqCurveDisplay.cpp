@@ -6,15 +6,17 @@
 #include <cmath>
 #include <vector>
 
+static constexpr float kSpectrumMinHz = 20.0f;
+static constexpr float kSpectrumMaxHz = 20000.0f;
+static constexpr float kSpectrumMinDb = -90.0f;
+
 namespace gui
 {
 
 void EqCurveDisplay::updateGains(std::span<const float> gains)
 {
     for (int i = 0; i < eq_core::kNumBands && i < static_cast<int>(gains.size()); ++i)
-    {
         gains_[i] = gains[i];
-    }
     repaint();
 }
 
@@ -38,17 +40,52 @@ void EqCurveDisplay::clearSuggestedGains()
     repaint();
 }
 
+void EqCurveDisplay::updateRefBands(std::span<const float> bands)
+{
+    for (int i = 0; i < eq_core::kNumBands && i < static_cast<int>(bands.size()); ++i)
+        refBands_[i] = bands[i];
+    hasRef_ = true;
+    repaint();
+}
+
+void EqCurveDisplay::clearRefBands()
+{
+    hasRef_ = false;
+    repaint();
+}
+
 void EqCurveDisplay::setDisplayRange(float maxDb)
 {
     displayRange_ = maxDb;
     repaint();
 }
 
+void EqCurveDisplay::setRealtimeSpectrum(eq_core::IRealtimeSpectrum* spectrum)
+{
+    spectrum_ = spectrum;
+    if (spectrum_ != nullptr)
+        startTimerHz(30);
+    else
+        stopTimer();
+    repaint();
+}
+
+void EqCurveDisplay::timerCallback()
+{
+    repaint();
+}
+
 void EqCurveDisplay::paint(juce::Graphics& g)
 {
-    auto bounds = getLocalBounds().toFloat();
+    constexpr int kScaleW = 24;
+    constexpr int kFreqLabelH = 12;
 
-    // Gradient background
+    auto bounds = getLocalBounds().toFloat();
+    auto plotRect = bounds.withTrimmedLeft(kScaleW);
+    float centerY = bounds.getCentreY();
+    float halfH = bounds.getHeight() * 0.45f;
+
+    // --- Background gradient ---
     juce::ColourGradient bg(
         colors::kBackground.darker(0.3f),
         0,
@@ -60,14 +97,105 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     g.setGradientFill(bg);
     g.fillRect(bounds);
 
-    float centerY = bounds.getCentreY();
-    g.setColour(juce::Colours::white.withAlpha(0.2f));
-    g.drawHorizontalLine(static_cast<int>(centerY), bounds.getX(), bounds.getRight());
+    // --- Column geometry (aligned with EqPanel slider columns) ---
+    float colW = plotRect.getWidth() / static_cast<float>(eq_core::kNumBands);
+    auto bandX = [&](int i) { return plotRect.getX() + (i + 0.5f) * colW; };
 
-    float logMin = std::log10(20.0f);
-    float logMax = std::log10(20000.0f);
+    // Major frequency band indices: 100 Hz=7, 1 kHz=17, 10 kHz=27
+    auto isMajorFreq = [](int i) { return i == 7 || i == 17 || i == 27; };
 
-    // Build a smooth Catmull-Rom spline through the given (x,y) points.
+    // --- Vertical grid lines at band positions ---
+    for (int i = 0; i < eq_core::kNumBands; ++i)
+    {
+        g.setColour(isMajorFreq(i) ? juce::Colours::white.withAlpha(0.18f) : colors::kGridMajor);
+        g.drawVerticalLine(static_cast<int>(bandX(i)), bounds.getY(), bounds.getBottom());
+    }
+
+    // --- Horizontal dB grid lines + dB labels ---
+    float step = (displayRange_ >= 10.0f) ? 3.0f : 2.0f;
+    g.setFont(juce::FontOptions(8.0f));
+
+    for (float db = -displayRange_; db <= displayRange_ + 0.01f; db += step)
+    {
+        float y = centerY - (db / displayRange_) * halfH;
+        bool isZero = (std::abs(db) < 0.01f);
+
+        g.setColour(isZero ? juce::Colours::white.withAlpha(0.30f) : colors::kGridMajor);
+        g.drawHorizontalLine(static_cast<int>(y), plotRect.getX(), plotRect.getRight());
+
+        juce::String label = isZero ? "0" : (db > 0 ? "+" : "") + juce::String(static_cast<int>(db));
+        g.setColour(colors::kTextSecondary);
+        g.drawText(label, 0, static_cast<int>(y) - 6, kScaleW - 2, 12, juce::Justification::centredRight, false);
+    }
+
+    // --- Freq labels at bottom of curve display (major frequencies only) ---
+    auto drawFreqLabel = [&](int bandIdx, const juce::String& label)
+    {
+        float x = bandX(bandIdx);
+        g.setColour(colors::kTextSecondary.withAlpha(0.6f));
+        g.drawText(
+            label,
+            static_cast<int>(x) - 18,
+            static_cast<int>(bounds.getBottom()) - kFreqLabelH,
+            36,
+            kFreqLabelH,
+            juce::Justification::centred,
+            false);
+    };
+
+    g.setFont(juce::FontOptions(8.0f));
+    drawFreqLabel(0, "20");
+    drawFreqLabel(7, "100");
+    drawFreqLabel(17, "1k");
+    drawFreqLabel(27, "10k");
+    drawFreqLabel(30, "20k");
+
+    // --- Real-time spectrum fill ---
+    if (spectrum_ != nullptr)
+    {
+        int numBins = spectrum_->getNumBins();
+        std::vector<float> bins(numBins);
+        if (numBins > 0 && spectrum_->getSpectrum(bins.data(), numBins))
+        {
+            float sr = spectrum_->getSampleRate();
+            juce::Path specPath;
+            bool started = false;
+
+            for (int k = 1; k < numBins; ++k)
+            {
+                float freq = k * sr / (2.0f * static_cast<float>(numBins));
+                if (freq < kSpectrumMinHz || freq > kSpectrumMaxHz) continue;
+
+                float xNorm = std::log(freq / kSpectrumMinHz) / std::log(kSpectrumMaxHz / kSpectrumMinHz);
+                float x = plotRect.getX() + xNorm * plotRect.getWidth();
+
+                float mag = 20.0f * std::log10(std::max(bins[k], 1e-10f));
+                float yNorm = juce::jlimit(0.0f, 1.0f, 1.0f - (mag - kSpectrumMinDb) / (-kSpectrumMinDb));
+                float y = bounds.getY() + yNorm * bounds.getHeight();
+
+                if (!started)
+                {
+                    specPath.startNewSubPath(x, bounds.getBottom());
+                    specPath.lineTo(x, y);
+                    started = true;
+                }
+                else
+                {
+                    specPath.lineTo(x, y);
+                }
+            }
+
+            if (started)
+            {
+                specPath.lineTo(plotRect.getRight(), bounds.getBottom());
+                specPath.closeSubPath();
+                g.setColour(colors::kSpectrumFill);
+                g.fillPath(specPath);
+            }
+        }
+    }
+
+    // --- Catmull-Rom spline builder ---
     auto catmullRomPath = [](const std::vector<juce::Point<float>>& pts) -> juce::Path
     {
         juce::Path path;
@@ -76,12 +204,10 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         path.startNewSubPath(pts[0]);
         for (int i = 0; i < n - 1; ++i)
         {
-            // Clamp neighbours at endpoints
             const auto& p0 = pts[std::max(i - 1, 0)];
             const auto& p1 = pts[i];
             const auto& p2 = pts[i + 1];
             const auto& p3 = pts[std::min(i + 2, n - 1)];
-            // Catmull-Rom → cubic Bezier control points
             juce::Point<float> cp1 = p1 + (p2 - p0) * (1.0f / 6.0f);
             juce::Point<float> cp2 = p2 - (p3 - p1) * (1.0f / 6.0f);
             path.cubicTo(cp1, cp2, p2);
@@ -89,15 +215,15 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         return path;
     };
 
-    auto collectPoints = [&](const std::array<float, eq_core::kNumBands>& g, float scale)
+    // Column-based x positions (aligned with sliders)
+    auto collectPoints = [&](const std::array<float, eq_core::kNumBands>& gainArr, float scale)
     {
         std::vector<juce::Point<float>> pts;
         pts.reserve(eq_core::kNumBands);
         for (int i = 0; i < eq_core::kNumBands; ++i)
         {
-            float logFreq = std::log10(eq_core::kIsoFrequencies[i]);
-            float x = bounds.getX() + (logFreq - logMin) / (logMax - logMin) * bounds.getWidth();
-            float y = centerY - (g[i] * scale / displayRange_) * (bounds.getHeight() * 0.45f);
+            float x = bandX(i);
+            float y = centerY - (gainArr[i] * scale / displayRange_) * halfH;
             pts.push_back({x, y});
         }
         return pts;
@@ -105,7 +231,18 @@ void EqCurveDisplay::paint(juce::Graphics& g)
 
     auto makePath = [&](float scale) -> juce::Path { return catmullRomPath(collectPoints(gains_, scale)); };
 
-    // Suggested gains curve (from matching) — orange, drawn first
+    // --- Ref spectrum (purple, dashed) ---
+    if (hasRef_)
+    {
+        auto refPath = catmullRomPath(collectPoints(refBands_, 1.0f));
+        float dashes[] = {5.0f, 3.0f};
+        juce::Path dashedRef;
+        juce::PathStrokeType(1.5f).createDashedStroke(dashedRef, refPath, dashes, 2);
+        g.setColour(colors::kRefSpectrum);
+        g.fillPath(dashedRef);
+    }
+
+    // --- Suggested gains curve (orange) ---
     if (hasSuggested_)
     {
         auto suggested = catmullRomPath(collectPoints(suggestedGains_, 1.0f));
@@ -113,14 +250,14 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         g.strokePath(suggested, juce::PathStrokeType(1.5f));
     }
 
-    // Background curve: full gains at 100% strength (dim)
+    // --- Background curve (dim, full gain before strength) ---
     if (strength_ < 0.99f)
     {
         g.setColour(colors::kCurveActive.withAlpha(0.15f));
         g.strokePath(makePath(1.0f), juce::PathStrokeType(1.5f));
     }
 
-    // Foreground curve: actual applied gains (gains * strength)
+    // --- Foreground curve (active, applied gains) ---
     g.setColour(colors::kCurveActive);
     g.strokePath(makePath(strength_), juce::PathStrokeType(2.0f));
 }

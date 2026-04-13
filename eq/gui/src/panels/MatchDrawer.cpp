@@ -5,8 +5,11 @@
 namespace gui
 {
 
-MatchDrawer::MatchDrawer(eq_core::IMatchingStatus& status, eq_core::IMatchingController& controller)
-    : status_(status), controller_(controller)
+MatchDrawer::MatchDrawer(
+    eq_core::IEqModel& model,
+    eq_core::IMatchingStatus& status,
+    eq_core::IMatchingController& controller)
+    : model_(model), status_(status), controller_(controller)
 {
     // Reference files panel
     refTitleLabel_.setText("Reference Files", juce::dontSendNotification);
@@ -44,9 +47,24 @@ MatchDrawer::MatchDrawer(eq_core::IMatchingStatus& status, eq_core::IMatchingCon
     applyButton_.onClick = [this]() { controller_.applyCorrection(); };
     addAndMakeVisible(applyButton_);
 
+    // Strength
+    strengthLabel_.setText("Strength:", juce::dontSendNotification);
+    strengthLabel_.setFont(juce::FontOptions(10.0f));
+    addAndMakeVisible(strengthLabel_);
+
+    strengthSlider_.setRange(0.0, 100.0, 1.0);
+    strengthSlider_.setValue(model_.getStrength() * 100.0, juce::dontSendNotification);
+    strengthSlider_.setTextValueSuffix("%");
+    strengthSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
+    strengthSlider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 20);
+    strengthSlider_.onValueChange = [this]()
+    { model_.setStrength(static_cast<float>(strengthSlider_.getValue()) / 100.0f); };
+    addAndMakeVisible(strengthSlider_);
+
     updateStatusLabel();
 
     juce::Component::SafePointer<MatchDrawer> safeThis(this);
+
     status_.onStatusChanged(
         [safeThis](eq_core::IMatchingStatus::State)
         {
@@ -54,6 +72,16 @@ MatchDrawer::MatchDrawer(eq_core::IMatchingStatus& status, eq_core::IMatchingCon
                 [safeThis]()
                 {
                     if (safeThis) safeThis->updateStatusLabel();
+                });
+        });
+
+    model_.registerStrengthChangedCallback(
+        [safeThis](float s)
+        {
+            juce::MessageManager::callAsync(
+                [safeThis, s]()
+                {
+                    if (safeThis) safeThis->strengthSlider_.setValue(s * 100.0, juce::dontSendNotification);
                 });
         });
 }
@@ -142,7 +170,6 @@ void MatchDrawer::paint(juce::Graphics& g)
     }
     else
     {
-        // Divider between panels
         g.setColour(colors::kGridMajor);
         g.drawVerticalLine(getWidth() / 2, 4.0f, static_cast<float>(getHeight() - 4));
         g.setColour(colors::kSliderBorder);
@@ -153,6 +180,14 @@ void MatchDrawer::paint(juce::Graphics& g)
 void MatchDrawer::resized()
 {
     auto bounds = getLocalBounds().reduced(6);
+
+    // Bottom row: Strength slider
+    auto strengthRow = bounds.removeFromBottom(26);
+    strengthLabel_.setBounds(strengthRow.removeFromLeft(60));
+    strengthSlider_.setBounds(strengthRow);
+
+    bounds.removeFromBottom(2);
+
     auto leftPanel = bounds.removeFromLeft(bounds.getWidth() / 2).reduced(2, 0);
     auto rightPanel = bounds.reduced(2, 0);
 

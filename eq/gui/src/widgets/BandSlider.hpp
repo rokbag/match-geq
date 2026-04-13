@@ -22,7 +22,6 @@ public:
 
 private:
     juce::Slider slider_;
-    juce::Label freqLabel_;
     int bandIndex_;
 };
 

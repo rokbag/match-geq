@@ -10,12 +10,18 @@ target_sources(gui
         src/widgets/BandSlider.cpp
         src/widgets/EqCurveDisplay.hpp
         src/widgets/EqCurveDisplay.cpp
+        src/widgets/FrequencyLabels.hpp
+        src/widgets/FrequencyLabels.cpp
+        src/widgets/DbValueStrip.hpp
+        src/widgets/DbValueStrip.cpp
         src/panels/EqPanel.hpp
         src/panels/EqPanel.cpp
         src/panels/ControlBar.hpp
         src/panels/ControlBar.cpp
         src/panels/MatchDrawer.hpp
         src/panels/MatchDrawer.cpp
+        src/panels/BottomStrip.hpp
+        src/panels/BottomStrip.cpp
         include/gui/MatchGEQEditor.hpp
 )
 

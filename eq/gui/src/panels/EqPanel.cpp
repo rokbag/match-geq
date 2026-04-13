@@ -17,41 +17,9 @@ EqPanel::EqPanel(eq_core::IEqModel& model) : model_(model)
         sliders_[i]->setGain(model_.getBandGain(i));
         addAndMakeVisible(*sliders_[i]);
 
-        sliders_[i]->onGainChanged = [this, i](float gain)
-        {
-            model_.setBandGain(i, gain, bandSubId_);
-            std::array<float, eq_core::kNumBands> gains;
-            for (int j = 0; j < eq_core::kNumBands; ++j)
-                gains[j] = model_.getBandGain(j);
-            curveDisplay_.updateGains(gains);
-        };
+        sliders_[i]->onGainChanged = [this, i](float gain) { model_.setBandGain(i, gain, bandSubId_); };
     }
 
-    addAndMakeVisible(curveDisplay_);
-    addAndMakeVisible(resetButton_);
-    addAndMakeVisible(rangeButton_);
-
-    resetButton_.onClick = [this]() { model_.resetAllBands(); };
-
-    rangeButton_.onClick = [this]()
-    {
-        currentMaxDb_ = (currentMaxDb_ == 6.0f) ? 12.0f : 6.0f;
-        rangeButton_.setButtonText(currentMaxDb_ == 6.0f ? "+-6 dB" : "+-12 dB");
-        curveDisplay_.setDisplayRange(currentMaxDb_);
-        repaint();
-        for (int i = 0; i < eq_core::kNumBands; ++i)
-        {
-            sliders_[i]->setRange(currentMaxDb_);
-            float clamped = std::clamp(sliders_[i]->getGain(), -currentMaxDb_, currentMaxDb_);
-            if (clamped != sliders_[i]->getGain())
-            {
-                sliders_[i]->setGain(clamped);
-                model_.setBandGain(i, clamped, bandSubId_);
-            }
-        }
-    };
-
-    // Model → GUI callbacks (SafePointer + callAsync)
     juce::Component::SafePointer<EqPanel> safeThis(this);
 
     bandSubId_ = model_.registerBandChangedCallback(
@@ -62,11 +30,6 @@ EqPanel::EqPanel(eq_core::IEqModel& model) : model_(model)
                 {
                     if (safeThis == nullptr) return;
                     safeThis->sliders_[bandIndex]->setGain(gainDb);
-                    // Update curve
-                    std::array<float, eq_core::kNumBands> gains;
-                    for (int i = 0; i < eq_core::kNumBands; ++i)
-                        gains[i] = safeThis->model_.getBandGain(i);
-                    safeThis->curveDisplay_.updateGains(gains);
                 });
         });
 
@@ -79,46 +42,35 @@ EqPanel::EqPanel(eq_core::IEqModel& model) : model_(model)
                     if (safeThis == nullptr) return;
                     for (int i = 0; i < eq_core::kNumBands; ++i)
                         safeThis->sliders_[i]->setGain(g[i]);
-                    safeThis->curveDisplay_.updateGains(g);
                 });
         });
+}
 
-    model_.registerStrengthChangedCallback(
-        [safeThis](float strength)
-        {
-            juce::MessageManager::callAsync(
-                [safeThis, strength]()
-                {
-                    if (safeThis == nullptr) return;
-                    safeThis->curveDisplay_.updateStrength(strength);
-                });
-        });
-
-    // Initial curve state
-    std::array<float, eq_core::kNumBands> initGains;
+void EqPanel::setRange(float maxDb)
+{
+    currentMaxDb_ = maxDb;
     for (int i = 0; i < eq_core::kNumBands; ++i)
-        initGains[i] = model_.getBandGain(i);
-    curveDisplay_.setDisplayRange(currentMaxDb_);
-    curveDisplay_.updateGains(initGains);
-    curveDisplay_.updateStrength(model_.getStrength());
+    {
+        sliders_[i]->setRange(maxDb);
+        float clamped = std::clamp(sliders_[i]->getGain(), -maxDb, maxDb);
+        if (clamped != sliders_[i]->getGain())
+        {
+            sliders_[i]->setGain(clamped);
+            model_.setBandGain(i, clamped, bandSubId_);
+        }
+    }
+    repaint();
 }
 
 void EqPanel::resized()
 {
     auto bounds = getLocalBounds();
-    auto bottomBar = bounds.removeFromBottom(30);
-    resetButton_.setBounds(bottomBar.removeFromRight(80));
-    rangeButton_.setBounds(bottomBar.removeFromRight(80));
-    curveDisplay_.setBounds(bounds.removeFromTop(bounds.getHeight() / 3));
-
     bounds.removeFromLeft(kScaleLabelWidth);
     sliderArea_ = bounds;
 
     int sliderWidth = bounds.getWidth() / eq_core::kNumBands;
     for (int i = 0; i < eq_core::kNumBands; ++i)
-    {
         sliders_[i]->setBounds(bounds.removeFromLeft(sliderWidth));
-    }
 }
 
 void EqPanel::paint(juce::Graphics& g)

@@ -3,6 +3,7 @@
 #include "eq_core/IEqModel.hpp"
 #include "eq_core/IMatchingController.hpp"
 #include "eq_core/IMatchingStatus.hpp"
+#include "eq_core/IRealtimeSpectrum.hpp"
 
 #include <functional>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -15,6 +16,10 @@ namespace gui
 class ControlBar;
 class MatchDrawer;
 class EqPanel;
+class EqCurveDisplay;
+class FrequencyLabels;
+class DbValueStrip;
+class BottomStrip;
 class MatchGEQLookAndFeel;
 
 class MatchGEQEditor : public juce::Component
@@ -24,7 +29,8 @@ public:
         eq_core::IEqModel& model,
         eq_core::IMatchingStatus& status,
         eq_core::IMatchingController& controller,
-        juce::AudioParameterFloat& outputGainParam);
+        juce::AudioParameterFloat& outputGainParam,
+        eq_core::IRealtimeSpectrum* spectrum = nullptr);
     ~MatchGEQEditor() override;
 
     void resized() override;
@@ -33,11 +39,16 @@ public:
     std::function<void(int irSize)> onIrSizeChanged;
 
 private:
+    eq_core::IEqModel& model_;
     eq_core::IMatchingStatus& status_;
     std::unique_ptr<MatchGEQLookAndFeel> lookAndFeel_;
     std::unique_ptr<ControlBar> controlBar_;
-    std::unique_ptr<MatchDrawer> matchDrawer_;
+    std::unique_ptr<EqCurveDisplay> curveDisplay_;
+    std::unique_ptr<FrequencyLabels> freqLabels_;
     std::unique_ptr<EqPanel> eqPanel_;
+    std::unique_ptr<DbValueStrip> dbStrip_;
+    std::unique_ptr<BottomStrip> bottomStrip_;
+    std::unique_ptr<MatchDrawer> matchDrawer_;
     bool drawerVisible_ = false;
 };
 

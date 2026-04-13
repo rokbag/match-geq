@@ -18,17 +18,6 @@ BandSlider::BandSlider(int bandIndex, float frequency) : bandIndex_(bandIndex)
     {
         if (onGainChanged) onGainChanged(static_cast<float>(slider_.getValue()));
     };
-
-    juce::String label;
-    if (frequency >= 1000.0f)
-        label = juce::String(frequency / 1000.0f, 1) + "k";
-    else
-        label = juce::String(static_cast<int>(frequency));
-
-    freqLabel_.setText(label, juce::dontSendNotification);
-    freqLabel_.setJustificationType(juce::Justification::centred);
-    freqLabel_.setFont(juce::FontOptions(10.0f));
-    addAndMakeVisible(freqLabel_);
 }
 
 void BandSlider::setGain(float gainDb)
@@ -54,9 +43,7 @@ float BandSlider::getYForGain(float gainDb) const
 
 void BandSlider::resized()
 {
-    auto bounds = getLocalBounds();
-    freqLabel_.setBounds(bounds.removeFromBottom(16));
-    slider_.setBounds(bounds);
+    slider_.setBounds(getLocalBounds());
 }
 
 } // namespace gui
