@@ -60,6 +60,12 @@ void EqCurveDisplay::setDisplayRange(float maxDb)
     repaint();
 }
 
+void EqCurveDisplay::setTiltEnabled(bool enabled)
+{
+    tiltEnabled_ = enabled;
+    repaint();
+}
+
 void EqCurveDisplay::setRealtimeSpectrum(eq_core::IRealtimeSpectrum* spectrum)
 {
     spectrum_ = spectrum;
@@ -150,6 +156,57 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     drawFreqLabel(27, "10k");
     drawFreqLabel(30, "20k");
 
+    // --- Catmull-Rom spline builder ---
+    auto catmullRomPath = [](const std::vector<juce::Point<float>>& pts) -> juce::Path
+    {
+        juce::Path path;
+        int n = static_cast<int>(pts.size());
+        if (n == 0) return path;
+        path.startNewSubPath(pts[0]);
+        for (int i = 0; i < n - 1; ++i)
+        {
+            const auto& p0 = pts[std::max(i - 1, 0)];
+            const auto& p1 = pts[i];
+            const auto& p2 = pts[i + 1];
+            const auto& p3 = pts[std::min(i + 2, n - 1)];
+            juce::Point<float> cp1 = p1 + (p2 - p0) * (1.0f / 6.0f);
+            juce::Point<float> cp2 = p2 - (p3 - p1) * (1.0f / 6.0f);
+            path.cubicTo(cp1, cp2, p2);
+        }
+        return path;
+    };
+
+    // Reference curve: autoscaled independently of displayRange_, 3dB/oct tilt applied.
+    auto collectPointsRef = [&](const std::array<float, eq_core::kNumBands>& arr)
+    {
+        std::array<float, eq_core::kNumBands> adjusted = arr;
+        for (int i = 0; i < eq_core::kNumBands; ++i)
+            adjusted[i] += 3.0f * std::log2f(eq_core::kIsoFrequencies[i] / 1000.0f);
+        float maxAbs = 0.1f;
+        for (float v : adjusted)
+            maxAbs = std::max(maxAbs, std::abs(v));
+        std::vector<juce::Point<float>> pts;
+        pts.reserve(eq_core::kNumBands);
+        for (int i = 0; i < eq_core::kNumBands; ++i)
+        {
+            float x = bandX(i);
+            float y = centerY - (adjusted[i] / maxAbs) * halfH * 0.8f;
+            pts.push_back({x, y});
+        }
+        return pts;
+    };
+
+    // --- Ref spectrum (purple, dashed) — background layer, drawn before spectrum fill ---
+    if (hasRef_)
+    {
+        auto refPath = catmullRomPath(collectPointsRef(refBands_));
+        float dashes[] = {5.0f, 3.0f};
+        juce::Path dashedRef;
+        juce::PathStrokeType(1.5f).createDashedStroke(dashedRef, refPath, dashes, 2);
+        g.setColour(colors::kRefSpectrum.withAlpha(0.45f));
+        g.fillPath(dashedRef);
+    }
+
     // --- Real-time spectrum fill ---
     if (spectrum_ != nullptr)
     {
@@ -170,6 +227,7 @@ void EqCurveDisplay::paint(juce::Graphics& g)
                 float x = plotRect.getX() + xNorm * plotRect.getWidth();
 
                 float mag = 20.0f * std::log10(std::max(bins[k], 1e-10f));
+                if (tiltEnabled_) mag += 3.0f * std::log2f(freq / 1000.0f);
                 float yNorm = juce::jlimit(0.0f, 1.0f, 1.0f - (mag - kSpectrumMinDb) / (-kSpectrumMinDb));
                 float y = bounds.getY() + yNorm * bounds.getHeight();
 
@@ -195,26 +253,6 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         }
     }
 
-    // --- Catmull-Rom spline builder ---
-    auto catmullRomPath = [](const std::vector<juce::Point<float>>& pts) -> juce::Path
-    {
-        juce::Path path;
-        int n = static_cast<int>(pts.size());
-        if (n == 0) return path;
-        path.startNewSubPath(pts[0]);
-        for (int i = 0; i < n - 1; ++i)
-        {
-            const auto& p0 = pts[std::max(i - 1, 0)];
-            const auto& p1 = pts[i];
-            const auto& p2 = pts[i + 1];
-            const auto& p3 = pts[std::min(i + 2, n - 1)];
-            juce::Point<float> cp1 = p1 + (p2 - p0) * (1.0f / 6.0f);
-            juce::Point<float> cp2 = p2 - (p3 - p1) * (1.0f / 6.0f);
-            path.cubicTo(cp1, cp2, p2);
-        }
-        return path;
-    };
-
     // Column-based x positions (aligned with sliders)
     auto collectPoints = [&](const std::array<float, eq_core::kNumBands>& gainArr, float scale)
     {
@@ -230,17 +268,6 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     };
 
     auto makePath = [&](float scale) -> juce::Path { return catmullRomPath(collectPoints(gains_, scale)); };
-
-    // --- Ref spectrum (purple, dashed) ---
-    if (hasRef_)
-    {
-        auto refPath = catmullRomPath(collectPoints(refBands_, 1.0f));
-        float dashes[] = {5.0f, 3.0f};
-        juce::Path dashedRef;
-        juce::PathStrokeType(1.5f).createDashedStroke(dashedRef, refPath, dashes, 2);
-        g.setColour(colors::kRefSpectrum);
-        g.fillPath(dashedRef);
-    }
 
     // --- Suggested gains curve (orange) ---
     if (hasSuggested_)
@@ -260,6 +287,77 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     // --- Foreground curve (active, applied gains) ---
     g.setColour(colors::kCurveActive);
     g.strokePath(makePath(strength_), juce::PathStrokeType(2.0f));
+
+    // --- Curve legend (top-right corner) ---
+    struct LegendEntry
+    {
+        juce::Colour colour;
+        bool dashed;
+        juce::String label;
+        bool visible;
+    };
+    LegendEntry entries[] = {
+        {colors::kCurveActive, false, "EQ", true},
+        {colors::kCurveSuggested, false, "Suggested", hasSuggested_},
+        {colors::kRefSpectrum, true, "Reference", hasRef_},
+    };
+
+    constexpr float kLegW = 82.0f;
+    constexpr float kEntryH = 14.0f;
+    constexpr float kPadX = 6.0f;
+    constexpr float kPadY = 5.0f;
+    constexpr float kLineLen = 12.0f;
+    constexpr float kGapX = 4.0f;
+
+    int visibleCount = 0;
+    for (auto& e : entries)
+        if (e.visible) ++visibleCount;
+
+    if (visibleCount > 0)
+    {
+        float legH = kPadY * 2.0f + static_cast<float>(visibleCount) * kEntryH;
+        auto legBounds = juce::Rectangle<float>(plotRect.getRight() - kLegW - 4.0f, bounds.getY() + 4.0f, kLegW, legH);
+
+        g.setColour(colors::kBackground.withAlpha(0.72f));
+        g.fillRoundedRectangle(legBounds, 3.0f);
+        g.setColour(colors::kGridMajor);
+        g.drawRoundedRectangle(legBounds, 3.0f, 0.75f);
+
+        g.setFont(juce::FontOptions(8.0f));
+        float ey = legBounds.getY() + kPadY;
+        for (auto& e : entries)
+        {
+            if (!e.visible) continue;
+            float lineY = ey + kEntryH * 0.5f;
+            if (e.dashed)
+            {
+                float dashes[] = {4.0f, 3.0f};
+                juce::Path dp;
+                dp.startNewSubPath(legBounds.getX() + kPadX, lineY);
+                dp.lineTo(legBounds.getX() + kPadX + kLineLen, lineY);
+                juce::Path dashed;
+                juce::PathStrokeType(1.5f).createDashedStroke(dashed, dp, dashes, 2);
+                g.setColour(e.colour);
+                g.fillPath(dashed);
+            }
+            else
+            {
+                g.setColour(e.colour);
+                g.drawHorizontalLine(
+                    static_cast<int>(lineY), legBounds.getX() + kPadX, legBounds.getX() + kPadX + kLineLen);
+            }
+            g.setColour(colors::kTextSecondary);
+            g.drawText(
+                e.label,
+                static_cast<int>(legBounds.getX() + kPadX + kLineLen + kGapX),
+                static_cast<int>(ey),
+                static_cast<int>(kLegW - kPadX - kLineLen - kGapX - 2.0f),
+                static_cast<int>(kEntryH),
+                juce::Justification::centredLeft,
+                false);
+            ey += kEntryH;
+        }
+    }
 }
 
 } // namespace gui

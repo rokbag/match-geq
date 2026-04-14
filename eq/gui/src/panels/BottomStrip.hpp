@@ -12,16 +12,18 @@ public:
     BottomStrip();
 
     void setRangeText(const juce::String& text);
+    void setStrength(float percent); // 0-100
     void resized() override;
 
     std::function<void()> onReset;
     std::function<void()> onRangeToggled;
-    std::function<void()> onMatchToggled;
+    std::function<void(float)> onStrengthChanged; // 0-100
 
 private:
     juce::TextButton resetButton_{"Reset"};
     juce::TextButton rangeButton_;
-    juce::TextButton matchButton_{"Match Panel"};
+    juce::Label strengthLabel_;
+    juce::Slider strengthSlider_;
 };
 
 } // namespace gui

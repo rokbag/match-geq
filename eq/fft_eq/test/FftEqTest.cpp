@@ -9,7 +9,7 @@
 using namespace fft_eq;
 
 // Helper: process a vector<float> (mono) through FftEq in chunks of hostBufSize.
-static std::vector<float> processSignal(FftEq &eq, const std::vector<float> &input, int hostBufSize)
+static std::vector<float> processSignal(FftEq& eq, const std::vector<float>& input, int hostBufSize)
 {
     std::vector<float> output(input.size());
     for (int pos = 0; pos < static_cast<int>(input.size()); pos += hostBufSize)
@@ -24,7 +24,7 @@ static std::vector<float> processSignal(FftEq &eq, const std::vector<float> &inp
 }
 
 // Helper: compute RMS of a range.
-static float rms(const std::vector<float> &v, int start, int end)
+static float rms(const std::vector<float>& v, int start, int end)
 {
     double sum = 0.0;
     for (int i = start; i < end; ++i)
@@ -41,8 +41,8 @@ TEST(FftEqTest, PrepareDoesNotCrash)
 
 TEST(FftEqTest, LatencyIsBlockSize)
 {
-    EXPECT_EQ(FftEq::latencySamples(), FftEq::kBlockSize);
-    EXPECT_EQ(FftEq::latencySamples(), 2048);
+    FftEq eq;
+    EXPECT_EQ(eq.latencySamples(), FftEq::kDefaultBlockSize);
 }
 
 TEST(FftEqTest, SilenceInSilenceOut)
@@ -50,7 +50,7 @@ TEST(FftEqTest, SilenceInSilenceOut)
     FftEq eq;
     eq.prepare(44100.0);
 
-    const int n = FftEq::kBlockSize * 4;
+    const int n = FftEq::kDefaultBlockSize * 4;
     std::vector<float> silence(n, 0.0f);
     auto output = processSignal(eq, silence, 512);
 
@@ -68,7 +68,7 @@ TEST(FftEqTest, UnityGainsReconstruct)
     flatGains.fill(0.0f);
     eq.setGains(flatGains);
 
-    const int totalSamples = FftEq::kBlockSize * 4; // 8192
+    const int totalSamples = FftEq::kDefaultBlockSize * 4; // 8192
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
         input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / 44100.0f);
@@ -76,21 +76,20 @@ TEST(FftEqTest, UnityGainsReconstruct)
     auto output = processSignal(eq, input, 512);
 
     // Discard first kBlockSize samples (latency pre-fill zeros)
-    const int latency = FftEq::kBlockSize;
+    const int latency = FftEq::kDefaultBlockSize;
     for (int i = latency; i < totalSamples; ++i)
         EXPECT_NEAR(output[i], input[i - latency], 1e-3f) << "mismatch at sample " << i;
 }
 
 TEST(FftEqTest, BoostAt1kHzMatchesExpected)
 {
-    constexpr double sampleRate   = 44100.0;
-    constexpr int    totalSamples = FftEq::kBlockSize * 8; // 16384
+    constexpr double sampleRate = 44100.0;
+    constexpr int totalSamples = FftEq::kDefaultBlockSize * 8; // 16384
 
     // 1 kHz pure sine
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
-        input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 1000.0f * i /
-                            static_cast<float>(sampleRate));
+        input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 1000.0f * i / static_cast<float>(sampleRate));
 
     auto runWith = [&](std::array<float, eq_core::kNumBands> gains) -> std::vector<float>
     {
@@ -107,11 +106,11 @@ TEST(FftEqTest, BoostAt1kHzMatchesExpected)
     boostGains.fill(0.0f);
     boostGains[17] = 6.0f; // 1 kHz band
 
-    auto flatOut  = runWith(flatGains);
+    auto flatOut = runWith(flatGains);
     auto boostOut = runWith(boostGains);
 
-    const int start = FftEq::kBlockSize; // skip latency
-    const float flatRms  = rms(flatOut,  start, totalSamples);
+    const int start = FftEq::kDefaultBlockSize; // skip latency
+    const float flatRms = rms(flatOut, start, totalSamples);
     const float boostRms = rms(boostOut, start, totalSamples);
 
     ASSERT_GT(flatRms, 1e-6f) << "flat output is silent";
@@ -121,13 +120,12 @@ TEST(FftEqTest, BoostAt1kHzMatchesExpected)
 
 TEST(FftEqTest, ArbitraryBufferSizes)
 {
-    constexpr double sampleRate   = 44100.0;
-    constexpr int    totalSamples = FftEq::kBlockSize * 4;
+    constexpr double sampleRate = 44100.0;
+    constexpr int totalSamples = FftEq::kDefaultBlockSize * 4;
 
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
-        input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i /
-                            static_cast<float>(sampleRate));
+        input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / static_cast<float>(sampleRate));
 
     std::array<float, eq_core::kNumBands> gains{};
     gains.fill(0.0f);
@@ -141,7 +139,7 @@ TEST(FftEqTest, ArbitraryBufferSizes)
         return processSignal(eq, input, hostBufSize);
     };
 
-    auto out512  = runWith(512);
+    auto out512 = runWith(512);
     auto out1024 = runWith(1024);
     auto out2048 = runWith(2048);
 
@@ -158,7 +156,7 @@ TEST(FftEqTest, ResetClearsState)
     eq.prepare(44100.0);
 
     // Feed a loud signal
-    const int n = FftEq::kBlockSize * 2;
+    const int n = FftEq::kDefaultBlockSize * 2;
     std::vector<float> loud(n, 1.0f);
     processSignal(eq, loud, 512);
 
@@ -177,7 +175,7 @@ TEST(FftEqTest, GainUpdateNoNaN)
     FftEq eq;
     eq.prepare(44100.0);
 
-    const int totalSamples = FftEq::kBlockSize * 16;
+    const int totalSamples = FftEq::kDefaultBlockSize * 16;
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
         input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / 44100.0f);

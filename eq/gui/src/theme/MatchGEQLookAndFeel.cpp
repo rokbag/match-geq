@@ -100,15 +100,21 @@ void MatchGEQLookAndFeel::drawLinearSlider(
         g.drawHorizontalLine(
             static_cast<int>(thumbRect.getBottom() - 1), thumbRect.getX() + 2, thumbRect.getRight() - 2);
 
-        // Groove texture — 3 hairlines
+        // Groove texture — center line (prominent) + 2 flanking lines (subtle)
         float grooveCenterY = thumbRect.getCentreY();
-        for (int i = -1; i <= 1; ++i)
+        // Center line — brighter and slightly wider inner margin
+        g.setColour(juce::Colours::white.withAlpha(0.32f));
+        g.drawHorizontalLine(static_cast<int>(grooveCenterY), thumbRect.getX() + 3, thumbRect.getRight() - 3);
+        g.setColour(juce::Colours::black.withAlpha(0.25f));
+        g.drawHorizontalLine(static_cast<int>(grooveCenterY) + 1, thumbRect.getX() + 3, thumbRect.getRight() - 3);
+        // Flanking lines — dimmer
+        for (int i = -1; i <= 1; i += 2)
         {
             float gy = grooveCenterY + static_cast<float>(i) * 2.5f;
-            g.setColour(juce::Colours::white.withAlpha(0.15f));
-            g.drawHorizontalLine(static_cast<int>(gy), thumbRect.getX() + 4, thumbRect.getRight() - 4);
-            g.setColour(juce::Colours::black.withAlpha(0.2f));
-            g.drawHorizontalLine(static_cast<int>(gy) + 1, thumbRect.getX() + 4, thumbRect.getRight() - 4);
+            g.setColour(juce::Colours::white.withAlpha(0.10f));
+            g.drawHorizontalLine(static_cast<int>(gy), thumbRect.getX() + 5, thumbRect.getRight() - 5);
+            g.setColour(juce::Colours::black.withAlpha(0.15f));
+            g.drawHorizontalLine(static_cast<int>(gy) + 1, thumbRect.getX() + 5, thumbRect.getRight() - 5);
         }
     }
     else if (style == juce::Slider::LinearHorizontal)
@@ -164,7 +170,15 @@ void MatchGEQLookAndFeel::drawButtonBackground(
     else if (isHighlighted)
         baseColour = baseColour.brighter(0.07f);
 
-    g.setColour(baseColour);
+    juce::ColourGradient btnGrad(
+        baseColour.brighter(0.12f),
+        bounds.getX(),
+        bounds.getY(),
+        baseColour.darker(0.08f),
+        bounds.getX(),
+        bounds.getBottom(),
+        false);
+    g.setGradientFill(btnGrad);
     g.fillRoundedRectangle(bounds, 4.0f);
 
     g.setColour(colors::kSliderBorder);

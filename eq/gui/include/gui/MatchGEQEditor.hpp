@@ -18,7 +18,6 @@ class MatchDrawer;
 class EqPanel;
 class EqCurveDisplay;
 class FrequencyLabels;
-class DbValueStrip;
 class BottomStrip;
 class MatchGEQLookAndFeel;
 
@@ -38,18 +37,20 @@ public:
 
     std::function<void(int irSize)> onIrSizeChanged;
 
+    void setInitialIrSize(int size);
+
 private:
     void openDrawer();
     void closeDrawer();
 
     eq_core::IEqModel& model_;
     eq_core::IMatchingStatus& status_;
+    eq_core::IMatchingController& controller_;
     std::unique_ptr<MatchGEQLookAndFeel> lookAndFeel_;
     std::unique_ptr<ControlBar> controlBar_;
     std::unique_ptr<EqCurveDisplay> curveDisplay_;
     std::unique_ptr<FrequencyLabels> freqLabels_;
     std::unique_ptr<EqPanel> eqPanel_;
-    std::unique_ptr<DbValueStrip> dbStrip_;
     std::unique_ptr<BottomStrip> bottomStrip_;
     std::unique_ptr<MatchDrawer> matchDrawer_;
     juce::ComponentAnimator animator_;

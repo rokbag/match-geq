@@ -19,14 +19,17 @@ void DbValueStrip::updateGains(std::span<const float> gains)
 void DbValueStrip::paint(juce::Graphics& g)
 {
     auto bounds = getLocalBounds();
-    g.setFont(juce::FontOptions(9.0f));
+    g.setFont(juce::FontOptions(10.0f));
 
     float colWidth = static_cast<float>(bounds.getWidth()) / eq_core::kNumBands;
 
     for (int i = 0; i < eq_core::kNumBands; ++i)
     {
         float val = gains_[i];
-        g.setColour(std::abs(val) > 0.05f ? colors::kSliderActiveFill : colors::kTextSecondary);
+        bool active = std::abs(val) > 0.05f;
+        if (!active) continue; // hide 0.0 values to reduce clutter
+
+        g.setColour(colors::kSliderActiveFill);
 
         g.drawText(
             juce::String(val, 1),

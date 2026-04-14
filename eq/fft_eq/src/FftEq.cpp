@@ -8,11 +8,46 @@
 namespace fft_eq
 {
 
+static int fftOrderForBlockSize(int blockSize)
+{
+    // fftSize = 2 * blockSize = 2^order
+    int order = 0;
+    int n = 2 * blockSize;
+    while (n > 1)
+    {
+        n >>= 1;
+        ++order;
+    }
+    return order;
+}
+
 FftEq::FftEq()
 {
-    H_.fill(1.0f);
-    for (auto &a : pendingGains_)
+    for (auto& a : pendingGains_)
         a.store(0.0f, std::memory_order_relaxed);
+    fft_ = std::make_unique<juce::dsp::FFT>(fftOrderForBlockSize(blockSize_));
+    allocateBuffers();
+}
+
+void FftEq::setBlockSize(int blockSize)
+{
+    blockSize_ = blockSize;
+    fft_ = std::make_unique<juce::dsp::FFT>(fftOrderForBlockSize(blockSize_));
+    allocateBuffers();
+    reset();
+    if (sampleRate_ > 0.0) rebuildFilter();
+}
+
+void FftEq::allocateBuffers()
+{
+    H_.assign(numBins(), 1.0f);
+    workBuf_.assign(static_cast<size_t>(fftSize()) * 2, 0.0f);
+    for (int ch = 0; ch < kMaxChannels; ++ch)
+    {
+        inputAccum_[ch].assign(blockSize_, 0.0f);
+        overlap_[ch].assign(blockSize_, 0.0f);
+        outputQueue_[ch].assign(queueSize(), 0.0f);
+    }
 }
 
 void FftEq::prepare(double sampleRate)
@@ -26,15 +61,15 @@ void FftEq::reset()
 {
     for (int ch = 0; ch < kMaxChannels; ++ch)
     {
-        inputAccum_[ch].fill(0.0f);
+        std::fill(inputAccum_[ch].begin(), inputAccum_[ch].end(), 0.0f);
         accumPos_[ch] = 0;
-        overlap_[ch].fill(0.0f);
-        outputQueue_[ch].fill(0.0f);
-        queueReadPos_[ch]  = 0;
-        queueWritePos_[ch] = kBlockSize; // pre-fill kBlockSize zeros for latency
-        queueCount_[ch]    = kBlockSize;
+        std::fill(overlap_[ch].begin(), overlap_[ch].end(), 0.0f);
+        std::fill(outputQueue_[ch].begin(), outputQueue_[ch].end(), 0.0f);
+        queueReadPos_[ch] = 0;
+        queueWritePos_[ch] = blockSize_; // pre-fill blockSize_ zeros for latency
+        queueCount_[ch] = blockSize_;
     }
-    workBuf_.fill(0.0f);
+    std::fill(workBuf_.begin(), workBuf_.end(), 0.0f);
 }
 
 void FftEq::setGains(std::span<const float, eq_core::kNumBands> gainsDb)
@@ -46,21 +81,22 @@ void FftEq::setGains(std::span<const float, eq_core::kNumBands> gainsDb)
 
 void FftEq::rebuildFilter()
 {
-    const float binWidth  = static_cast<float>(sampleRate_) / static_cast<float>(kFftSize);
-    const auto &isoFreqs  = eq_core::kIsoFrequencies;
+    const float binWidth = static_cast<float>(sampleRate_) / static_cast<float>(fftSize());
+    const auto& isoFreqs = eq_core::kIsoFrequencies;
 
     std::array<float, eq_core::kNumBands> gains;
     for (int i = 0; i < eq_core::kNumBands; ++i)
         gains[i] = pendingGains_[i].load(std::memory_order_relaxed);
     gainsDirty_.store(false, std::memory_order_relaxed);
 
-    for (int k = 0; k < kNumBins; ++k)
+    const int nb = numBins();
+    for (int k = 0; k < nb; ++k)
     {
         float freq = static_cast<float>(k) * binWidth;
 
         if (freq < isoFreqs[0] || freq > isoFreqs[30])
         {
-            H_[k] = 1.0f; // unity outside ISO range
+            H_[k] = 1.0f;
             continue;
         }
 
@@ -75,10 +111,10 @@ void FftEq::rebuildFilter()
         }
 
         float logFreq = std::log(freq);
-        float logF1   = std::log(isoFreqs[lower]);
-        float logF2   = std::log(isoFreqs[lower + 1]);
-        float t       = (logFreq - logF1) / (logF2 - logF1);
-        float gainDb  = gains[lower] + t * (gains[lower + 1] - gains[lower]);
+        float logF1 = std::log(isoFreqs[lower]);
+        float logF2 = std::log(isoFreqs[lower + 1]);
+        float t = (logFreq - logF1) / (logF2 - logF1);
+        float gainDb = gains[lower] + t * (gains[lower + 1] - gains[lower]);
 
         H_[k] = std::pow(10.0f, gainDb / 20.0f);
     }
@@ -87,66 +123,69 @@ void FftEq::rebuildFilter()
 void FftEq::processInternalBlock(int channel)
 {
     // Pick up gain changes at OLA block boundary (channel 0 only — both channels share H_)
-    if (channel == 0 && gainsDirty_.load(std::memory_order_acquire))
-        rebuildFilter();
+    if (channel == 0 && gainsDirty_.load(std::memory_order_acquire)) rebuildFilter();
 
-    // 1. Copy accumulator into work buffer; zero-pad to kFftSize
+    const int bs = blockSize_;
+    const int fs = fftSize();
+    const int nb = numBins();
+    const int qs = queueSize();
+
+    // 1. Copy accumulator into work buffer; zero-pad to fftSize
     std::copy(inputAccum_[channel].begin(), inputAccum_[channel].end(), workBuf_.begin());
-    std::fill(workBuf_.begin() + kBlockSize, workBuf_.end(), 0.0f);
+    std::fill(workBuf_.begin() + bs, workBuf_.begin() + fs, 0.0f);
 
-    // 2. Forward FFT — output: complex interleaved in workBuf_[0..2*kFftSize-1]
-    fft_.performRealOnlyForwardTransform(workBuf_.data());
+    // 2. Forward FFT — output: complex interleaved in workBuf_[0..2*fftSize-1]
+    fft_->performRealOnlyForwardTransform(workBuf_.data());
 
     // 3. Apply frequency-domain gain H[k] to each complex bin
-    for (int k = 0; k < kNumBins; ++k)
+    for (int k = 0; k < nb; ++k)
     {
-        workBuf_[2 * k]     *= H_[k];
+        workBuf_[2 * k] *= H_[k];
         workBuf_[2 * k + 1] *= H_[k];
     }
 
-    // 4. Inverse FFT — real output in workBuf_[0..kFftSize-1]
-    fft_.performRealOnlyInverseTransform(workBuf_.data());
+    // 4. Inverse FFT — real output in workBuf_[0..fftSize-1]
+    fft_->performRealOnlyInverseTransform(workBuf_.data());
 
-    // 5. OLA: output[0..B-1] = IFFT_result[0..B-1] + overlap_[0..B-1]
-    for (int i = 0; i < kBlockSize; ++i)
+    // 5. OLA: output[0..bs-1] = IFFT_result[0..bs-1] + overlap_[0..bs-1]
+    for (int i = 0; i < bs; ++i)
         workBuf_[i] += overlap_[channel][i];
 
     // 6. Save new overlap from IFFT tail
-    std::copy(workBuf_.begin() + kBlockSize,
-              workBuf_.begin() + kFftSize,
-              overlap_[channel].begin());
+    std::copy(workBuf_.begin() + bs, workBuf_.begin() + fs, overlap_[channel].begin());
 
-    // 7. Enqueue the kBlockSize output samples
-    for (int i = 0; i < kBlockSize; ++i)
+    // 7. Enqueue the bs output samples
+    for (int i = 0; i < bs; ++i)
     {
         outputQueue_[channel][queueWritePos_[channel]] = workBuf_[i];
-        queueWritePos_[channel] = (queueWritePos_[channel] + 1) % kQueueSize;
+        queueWritePos_[channel] = (queueWritePos_[channel] + 1) % qs;
         ++queueCount_[channel];
     }
 }
 
-void FftEq::process(juce::AudioBuffer<float> &buffer)
+void FftEq::process(juce::AudioBuffer<float>& buffer)
 {
-    const int numSamples  = buffer.getNumSamples();
+    const int numSamples = buffer.getNumSamples();
     const int numChannels = std::min(buffer.getNumChannels(), kMaxChannels);
+    const int bs = blockSize_;
+    const int qs = queueSize();
 
     for (int ch = 0; ch < numChannels; ++ch)
     {
-        float *data = buffer.getWritePointer(ch);
+        float* data = buffer.getWritePointer(ch);
 
         // Accumulate input and process complete OLA blocks
         int pos = 0;
         while (pos < numSamples)
         {
-            const int space   = kBlockSize - accumPos_[ch];
-            const int toCopy  = std::min(space, numSamples - pos);
+            const int space = bs - accumPos_[ch];
+            const int toCopy = std::min(space, numSamples - pos);
 
-            std::copy(data + pos, data + pos + toCopy,
-                      inputAccum_[ch].data() + accumPos_[ch]);
+            std::copy(data + pos, data + pos + toCopy, inputAccum_[ch].data() + accumPos_[ch]);
             accumPos_[ch] += toCopy;
-            pos            += toCopy;
+            pos += toCopy;
 
-            if (accumPos_[ch] == kBlockSize)
+            if (accumPos_[ch] == bs)
             {
                 processInternalBlock(ch);
                 accumPos_[ch] = 0;
@@ -159,7 +198,7 @@ void FftEq::process(juce::AudioBuffer<float> &buffer)
             if (queueCount_[ch] > 0)
             {
                 data[i] = outputQueue_[ch][queueReadPos_[ch]];
-                queueReadPos_[ch] = (queueReadPos_[ch] + 1) % kQueueSize;
+                queueReadPos_[ch] = (queueReadPos_[ch] + 1) % qs;
                 --queueCount_[ch];
             }
             else

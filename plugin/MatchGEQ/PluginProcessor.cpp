@@ -1,27 +1,31 @@
 #include "PluginProcessor.hpp"
 
+#include "PluginEditorWrapper.hpp"
 #include "eq_core/BandParameters.hpp"
 #include "eq_core/FrequencyTable.hpp"
-#include "PluginEditorWrapper.hpp"
 
 void PluginProcessor::MatchingStatus::setState(State s)
 {
     state_ = s;
-    for (auto &cb : callbacks_)
+    for (auto& cb : callbacks_)
         cb(state_);
 }
 
 PluginProcessor::PluginProcessor()
-    : AudioProcessor(BusesProperties()
-                         .withInput("Input", juce::AudioChannelSet::stereo(), true)
-                         .withOutput("Output", juce::AudioChannelSet::stereo(), true))
+    : AudioProcessor(
+          BusesProperties()
+              .withInput("Input", juce::AudioChannelSet::stereo(), true)
+              .withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
-    addParameter(outputGainParam_ = new juce::AudioParameterFloat(
-                     "outputGain", "Output Gain",
-                     juce::NormalisableRange<float>(-12.0f, 12.0f, 0.1f), 0.0f,
-                     juce::AudioParameterFloatAttributes{}.withLabel("dB")));
+    addParameter(
+        outputGainParam_ = new juce::AudioParameterFloat(
+            "outputGain",
+            "Output Gain",
+            juce::NormalisableRange<float>(-12.0f, 12.0f, 0.1f),
+            0.0f,
+            juce::AudioParameterFloatAttributes{}.withLabel("dB")));
     // Band gain changes → update FftEq gains
-    auto updateFftGains = [this](auto &&...)
+    auto updateFftGains = [this](auto&&...)
     {
         std::array<float, eq_core::kNumBands> effectiveGains;
         const float strength = eqModel_.getStrength();
@@ -30,8 +34,7 @@ PluginProcessor::PluginProcessor()
         fftEq_.setGains(effectiveGains);
     };
     eqModel_.registerBandChangedCallback([updateFftGains](int, float) { updateFftGains(); });
-    eqModel_.registerAllBandsChangedCallback(
-        [updateFftGains](std::span<const float>) { updateFftGains(); });
+    eqModel_.registerAllBandsChangedCallback([updateFftGains](std::span<const float>) { updateFftGains(); });
     eqModel_.registerStrengthChangedCallback([updateFftGains](float) { updateFftGains(); });
 }
 
@@ -42,7 +45,7 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     fftEq_.prepare(sampleRate);
     audioCapture_.prepare(sampleRate, 30);
     monoMixBuffer_.resize(static_cast<size_t>(samplesPerBlock));
-    setLatencySamples(fft_eq::FftEq::latencySamples());
+    setLatencySamples(fftEq_.latencySamples());
 
     // Push current model state into FftEq
     std::array<float, eq_core::kNumBands> effectiveGains;
@@ -57,7 +60,7 @@ void PluginProcessor::releaseResources()
     fftEq_.reset();
 }
 
-void PluginProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &)
+void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -67,15 +70,14 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiB
         int numSamples = buffer.getNumSamples();
         if (buffer.getNumChannels() >= 2)
         {
-            const float *left = buffer.getReadPointer(0);
-            const float *right = buffer.getReadPointer(1);
+            const float* left = buffer.getReadPointer(0);
+            const float* right = buffer.getReadPointer(1);
             for (int i = 0; i < numSamples; ++i)
                 monoMixBuffer_[i] = (left[i] + right[i]) * 0.5f;
         }
         else
         {
-            std::copy(buffer.getReadPointer(0), buffer.getReadPointer(0) + numSamples,
-                      monoMixBuffer_.begin());
+            std::copy(buffer.getReadPointer(0), buffer.getReadPointer(0) + numSamples, monoMixBuffer_.begin());
         }
         audioCapture_.writeSamples(monoMixBuffer_.data(), numSamples);
         matchingStatus_.setCapturedDuration(audioCapture_.getCapturedDurationSeconds());
@@ -90,12 +92,21 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiB
     buffer.applyGain(juce::Decibels::decibelsToGain(outputGainParam_->get()));
 }
 
-juce::AudioProcessorEditor *PluginProcessor::createEditor()
+void PluginProcessor::setIrSize(int blockSize)
+{
+    juce::ScopedLock lock(getCallbackLock());
+    irSize_ = blockSize;
+    fftEq_.setBlockSize(blockSize);
+    setLatencySamples(blockSize);
+    updateHostDisplay(juce::AudioProcessorListener::ChangeDetails{}.withLatencyChanged(true));
+}
+
+juce::AudioProcessorEditor* PluginProcessor::createEditor()
 {
     return new PluginEditorWrapper(*this);
 }
 
-void PluginProcessor::getStateInformation(juce::MemoryBlock &destData)
+void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto xml = std::make_unique<juce::XmlElement>("MatchGEQ");
     for (int i = 0; i < eq_core::kNumBands; ++i)
@@ -106,16 +117,14 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock &destData)
     copyXmlToBinary(*xml, destData);
 }
 
-void PluginProcessor::setStateInformation(const void *data, int sizeInBytes)
+void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     auto xml = getXmlFromBinary(data, sizeInBytes);
-    if (!xml || xml->getTagName() != "MatchGEQ")
-        return;
+    if (!xml || xml->getTagName() != "MatchGEQ") return;
 
     for (int i = 0; i < eq_core::kNumBands; ++i)
     {
-        eqModel_.setBandGain(
-            i, static_cast<float>(xml->getDoubleAttribute("band" + juce::String(i), 0.0)));
+        eqModel_.setBandGain(i, static_cast<float>(xml->getDoubleAttribute("band" + juce::String(i), 0.0)));
     }
     eqModel_.setStrength(static_cast<float>(xml->getDoubleAttribute("strength", 1.0)));
     eqModel_.setBypassed(xml->getBoolAttribute("bypass", false));
@@ -124,12 +133,16 @@ void PluginProcessor::setStateInformation(const void *data, int sizeInBytes)
 
 // --- IMatchingController ---
 
-void PluginProcessor::addReferenceFile(const std::filesystem::path &file)
+void PluginProcessor::addReferenceFile(const std::filesystem::path& file)
 {
     if (referenceFiles_.size() < 5)
     {
         referenceFiles_.push_back(file);
         matchingStatus_.setRefCount(static_cast<int>(referenceFiles_.size()));
+        std::vector<std::string> names;
+        for (const auto& p : referenceFiles_)
+            names.push_back(p.filename().string());
+        matchingStatus_.setReferenceFileNames(std::move(names));
     }
 }
 
@@ -138,6 +151,7 @@ void PluginProcessor::clearReferenceFiles()
     referenceFiles_.clear();
     refSpectrum_.reset();
     matchingStatus_.setRefCount(0);
+    matchingStatus_.setReferenceFileNames({});
     matchingStatus_.clearRefSpectrum();
 }
 
@@ -176,7 +190,7 @@ void PluginProcessor::analyzeCapture()
             if (refSpectrum_)
             {
                 matching_engine::MatchingEngine::Config config;
-                config.maxCorrectionDb = 6.0f;
+                config.maxCorrectionDb = maxCorrectionDb_;
                 config.strength = 1.0f;
                 lastCorrection_ = matchingEngine_.computeCorrection(*refSpectrum_, *capturedSpectrum_, config);
                 matchingStatus_.setLastCorrection(lastCorrection_);
@@ -198,7 +212,7 @@ void PluginProcessor::analyzeReferences()
         [this]()
         {
             std::vector<spectrum_analyzer::SpectrumData> refSpectra;
-            for (const auto &path : referenceFiles_)
+            for (const auto& path : referenceFiles_)
             {
                 auto loaded = fileLoader_.load(juce::File(path.string()), audioCapture_.getSampleRate());
                 if (!loaded.samples.empty())
@@ -215,31 +229,33 @@ void PluginProcessor::analyzeReferences()
 
             refSpectrum_ = spectrum_analyzer::SpectrumAnalyzer::average(refSpectra);
 
-            // Map reference spectrum to 31 ISO bands (level-normalized) for display
+            // Map reference spectrum to 31 ISO bands for display.
+            // Normalize by the mean of the 31 ISO band values so the curve shape is
+            // preserved across its full dynamic range (no hard clamp).
             {
-                const auto &magDb = refSpectrum_->magnitudeDb;
+                const auto& magDb = refSpectrum_->magnitudeDb;
                 int numBins = static_cast<int>(magDb.size());
                 float binWidth = static_cast<float>(refSpectrum_->sampleRate) / static_cast<float>(2 * (numBins - 1));
 
-                std::vector<float> sorted(magDb.begin(), magDb.end());
-                auto mid = sorted.begin() + static_cast<ptrdiff_t>(sorted.size() / 2);
-                std::nth_element(sorted.begin(), mid, sorted.end());
-                float med = *mid;
-
                 std::array<float, eq_core::kNumBands> bands{};
+                float sum = 0.0f;
                 for (int i = 0; i < eq_core::kNumBands; ++i)
                 {
                     int bin = static_cast<int>(eq_core::kIsoFrequencies[i] / binWidth + 0.5f);
                     bin = std::clamp(bin, 0, numBins - 1);
-                    bands[i] = std::clamp(magDb[static_cast<size_t>(bin)] - med, -12.0f, 12.0f);
+                    bands[i] = magDb[static_cast<size_t>(bin)];
+                    sum += bands[i];
                 }
+                float mean = sum / static_cast<float>(eq_core::kNumBands);
+                for (float& v : bands)
+                    v -= mean;
                 matchingStatus_.setRefSpectrumBands(bands);
             }
 
             if (capturedSpectrum_)
             {
                 matching_engine::MatchingEngine::Config config;
-                config.maxCorrectionDb = 6.0f;
+                config.maxCorrectionDb = maxCorrectionDb_;
                 config.strength = 1.0f;
                 lastCorrection_ = matchingEngine_.computeCorrection(*refSpectrum_, *capturedSpectrum_, config);
                 matchingStatus_.setLastCorrection(lastCorrection_);
@@ -258,22 +274,27 @@ void PluginProcessor::applyCorrection()
     eqModel_.setAllBandGains(lastCorrection_);
 }
 
-eq_core::IEqModel &PluginProcessor::getEqModel()
+void PluginProcessor::setMaxCorrectionDb(float maxDb)
+{
+    maxCorrectionDb_ = maxDb;
+}
+
+eq_core::IEqModel& PluginProcessor::getEqModel()
 {
     return eqModel_;
 }
 
-eq_core::IMatchingStatus &PluginProcessor::getMatchingStatus()
+eq_core::IMatchingStatus& PluginProcessor::getMatchingStatus()
 {
     return matchingStatus_;
 }
 
-eq_core::IMatchingController &PluginProcessor::getMatchingController()
+eq_core::IMatchingController& PluginProcessor::getMatchingController()
 {
     return *this;
 }
 
-juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter()
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new PluginProcessor();
 }

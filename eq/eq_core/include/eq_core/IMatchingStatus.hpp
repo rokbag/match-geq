@@ -4,13 +4,15 @@
 
 #include <array>
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace eq_core
 {
 
 class IMatchingStatus
 {
-  public:
+public:
     enum class State
     {
         Idle,
@@ -26,6 +28,7 @@ class IMatchingStatus
     virtual State getState() const = 0;
     virtual float getCapturedDurationSeconds() const = 0;
     virtual int getReferenceFileCount() const = 0;
+    virtual std::vector<std::string> getReferenceFileNames() const = 0;
     virtual std::array<float, kNumBands> getLastCorrection() const = 0;
     virtual std::array<float, kNumBands> getRefSpectrumBands() const = 0;
     virtual bool hasRefSpectrum() const = 0;

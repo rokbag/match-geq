@@ -2,6 +2,7 @@
 
 #include "eq_core/IEqModel.hpp"
 
+#include <functional>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -16,8 +17,11 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
 
+    std::function<void()> onPanelToggled;
+
 private:
     eq_core::IEqModel& model_;
+    juce::TextButton panelToggleButton_;
     juce::Label titleLabel_{"title", "MatchGEQ"};
     juce::ToggleButton bypassButton_{"Bypass"};
     juce::Label outLabel_{"out", "OUT"};

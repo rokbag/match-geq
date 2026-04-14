@@ -24,6 +24,9 @@ public:
     // Pass nullptr to disable spectrum overlay; non-null starts 30 Hz repaint timer.
     void setRealtimeSpectrum(eq_core::IRealtimeSpectrum* spectrum);
 
+    // Enable/disable 3 dB/octave tilt (relative to 1 kHz) on spectrum and reference curve.
+    void setTiltEnabled(bool enabled);
+
     void paint(juce::Graphics& g) override;
 
 private:
@@ -36,6 +39,7 @@ private:
     bool hasRef_ = false;
     float strength_ = 1.0f;
     float displayRange_ = 6.0f;
+    bool tiltEnabled_ = true;
     eq_core::IRealtimeSpectrum* spectrum_ = nullptr;
 };
 

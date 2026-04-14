@@ -7,10 +7,10 @@ namespace eq_core
 
 class IMatchingController
 {
-  public:
+public:
     virtual ~IMatchingController() = default;
 
-    virtual void addReferenceFile(const std::filesystem::path &file) = 0;
+    virtual void addReferenceFile(const std::filesystem::path& file) = 0;
     virtual void clearReferenceFiles() = 0;
 
     virtual void toggleLearn() = 0;
@@ -18,6 +18,10 @@ class IMatchingController
 
     virtual void analyzeReferences() = 0;
     virtual void applyCorrection() = 0;
+
+    // Max correction in dB applied by the matching engine (default 6.0).
+    // Should match the EQ display range so corrections are not clipped by sliders.
+    virtual void setMaxCorrectionDb(float maxDb) = 0;
 };
 
 } // namespace eq_core

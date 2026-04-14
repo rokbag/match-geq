@@ -27,14 +27,19 @@ public:
 
     std::function<void(int irSize)> onIrSizeChanged;
 
+    void setInitialIrSize(int size);
+
 private:
     void updateStatusLabel();
     void updateLearnButton();
+    void updateRefTitle();
     void paintDropZone(juce::Graphics& g);
     void timerCallback() override;
 
     bool isDragActive_ = false;
     bool learnPulseOn_ = false;
+    int separatorY1_ = 0;
+    int separatorY2_ = 0;
     juce::Rectangle<int> dropZoneBounds_;
     juce::StringArray refFileNames_;
 
@@ -56,8 +61,6 @@ private:
     juce::TextButton applyButton_{"Apply Match"};
 
     // Controls
-    juce::Label strengthLabel_;
-    juce::Slider strengthSlider_;
     juce::Label irSizeLabel_;
     juce::ComboBox irSizeCombo_;
 };

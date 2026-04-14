@@ -8,7 +8,16 @@ namespace gui
 ControlBar::ControlBar(eq_core::IEqModel& model, juce::AudioParameterFloat& outputGainParam)
     : model_(model), outputGainAttachment_(outputGainParam, outputGainSlider_)
 {
-    titleLabel_.setFont(juce::FontOptions(18.0f, juce::Font::bold));
+    panelToggleButton_.setButtonText("MATCH");
+    panelToggleButton_.setTooltip("Open / close Match panel");
+    panelToggleButton_.onClick = [this]()
+    {
+        if (onPanelToggled) onPanelToggled();
+    };
+    addAndMakeVisible(panelToggleButton_);
+
+    titleLabel_.setFont(juce::FontOptions(16.0f, juce::Font::bold));
+    titleLabel_.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(titleLabel_);
 
     bypassButton_.onClick = [this]() { model_.setBypassed(bypassButton_.getToggleState()); };
@@ -50,10 +59,14 @@ void ControlBar::paint(juce::Graphics& g)
 void ControlBar::resized()
 {
     auto bounds = getLocalBounds().reduced(4);
-    titleLabel_.setBounds(bounds.removeFromLeft(100));
+    panelToggleButton_.setBounds(bounds.removeFromLeft(60));
+    bounds.removeFromLeft(4);
     bypassButton_.setBounds(bounds.removeFromRight(70));
     outLabel_.setBounds(bounds.removeFromRight(30));
     outputGainSlider_.setBounds(bounds.removeFromRight(130));
+    // Title centered in full bar width
+    constexpr int kTitleW = 200;
+    titleLabel_.setBounds((getWidth() - kTitleW) / 2, bounds.getY(), kTitleW, bounds.getHeight());
 }
 
 } // namespace gui
