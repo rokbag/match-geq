@@ -6,6 +6,10 @@ namespace gui
 {
 
 static constexpr int kIrSizes[] = {512, 1024, 2048, 4096, 8192};
+static constexpr int kBtnW = 60;
+static constexpr int kRowH = 18;
+static constexpr int kRowGap = 2;
+static constexpr int kXBtnW = 16;
 
 static juce::String truncateName(const juce::String& name, int maxChars)
 {
@@ -25,27 +29,9 @@ MatchDrawer::MatchDrawer(
     refTitleLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
     addAndMakeVisible(refTitleLabel_);
 
-    refFilesLabel_.setFont(juce::FontOptions(8.5f));
-    refFilesLabel_.setJustificationType(juce::Justification::topLeft);
-    refFilesLabel_.setColour(juce::Label::textColourId, colors::kTextPrimary);
-    addAndMakeVisible(refFilesLabel_);
-
     analyzeRefsButton_.onClick = [this]() { controller_.analyzeReferences(); };
     analyzeRefsButton_.setTooltip("Analyze loaded reference files");
     addAndMakeVisible(analyzeRefsButton_);
-
-    clearRefButton_.onClick = [this]()
-    {
-        controller_.clearReferenceFiles();
-        refFilesLabel_.setText("", juce::dontSendNotification);
-        refFileNames_.clear();
-        updateRefTitle();
-        resized();
-        repaint();
-    };
-    clearRefButton_.setTooltip("Clear reference files");
-    clearRefButton_.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFD45050));
-    addAndMakeVisible(clearRefButton_);
 
     // --- Capture panel ---
     capTitleLabel_.setText("CAPTURE", juce::dontSendNotification);
@@ -91,14 +77,8 @@ MatchDrawer::MatchDrawer(
     // --- Restore state ---
     for (const auto& name : status_.getReferenceFileNames())
         refFileNames_.add(juce::String(name));
-    if (!refFileNames_.isEmpty())
-    {
-        juce::StringArray truncated;
-        for (const auto& name : refFileNames_)
-            truncated.add(truncateName(name, 35));
-        refFilesLabel_.setText(truncated.joinIntoString("\n"), juce::dontSendNotification);
-        updateRefTitle();
-    }
+    updateRefTitle();
+    rebuildRefFileRows();
 
     // --- Callbacks ---
     updateStatusLabel();
@@ -133,6 +113,57 @@ void MatchDrawer::updateRefTitle()
         refTitleLabel_.setText("REFERENCE FILES", juce::dontSendNotification);
     else
         refTitleLabel_.setText("REFERENCE FILES (" + juce::String(n) + ")", juce::dontSendNotification);
+}
+
+void MatchDrawer::rebuildRefFileRows()
+{
+    for (auto& row : refFileRows_)
+    {
+        removeChildComponent(row.label.get());
+        removeChildComponent(row.removeBtn.get());
+    }
+    refFileRows_.clear();
+
+    for (int i = 0; i < refFileNames_.size(); ++i)
+    {
+        RefFileRow row;
+
+        row.label = std::make_unique<juce::Label>();
+        row.label->setText(truncateName(refFileNames_[i], 28), juce::dontSendNotification);
+        row.label->setFont(juce::FontOptions(8.5f));
+        row.label->setColour(juce::Label::textColourId, colors::kTextPrimary);
+        row.label->setJustificationType(juce::Justification::centredLeft);
+        addAndMakeVisible(*row.label);
+
+        row.removeBtn = std::make_unique<juce::TextButton>();
+        row.removeBtn->setButtonText(juce::String(juce::CharPointer_UTF8("\xc3\x97")));
+        row.removeBtn->setTooltip("Remove this file");
+        row.removeBtn->setColour(juce::TextButton::textColourOffId, colors::kTextSecondary);
+
+        juce::Component::SafePointer<MatchDrawer> safeThis(this);
+        row.removeBtn->onClick = [safeThis, i]()
+        {
+            juce::MessageManager::callAsync(
+                [safeThis, i]()
+                {
+                    if (safeThis) safeThis->removeRefFile(i);
+                });
+        };
+        addAndMakeVisible(*row.removeBtn);
+
+        refFileRows_.push_back(std::move(row));
+    }
+}
+
+void MatchDrawer::removeRefFile(int index)
+{
+    if (index < 0 || index >= refFileNames_.size()) return;
+    controller_.removeReferenceFile(index);
+    refFileNames_.remove(index);
+    updateRefTitle();
+    rebuildRefFileRows();
+    resized();
+    repaint();
 }
 
 void MatchDrawer::updateStatusLabel()
@@ -271,11 +302,11 @@ void MatchDrawer::resized()
     separatorY2_ = b.getBottom();
     b.removeFromBottom(6);
 
-    // --- LEARN | status | Clear — single row ---
+    // --- LEARN | status | Clear — single row, uniform button widths ---
     auto learnRow = b.removeFromBottom(22);
-    learnButton_.setBounds(learnRow.removeFromLeft(56));
+    learnButton_.setBounds(learnRow.removeFromLeft(kBtnW));
     learnRow.removeFromLeft(4);
-    clearCapButton_.setBounds(learnRow.removeFromRight(46));
+    clearCapButton_.setBounds(learnRow.removeFromRight(kBtnW));
     learnRow.removeFromRight(4);
     statusLabel_.setBounds(learnRow);
     b.removeFromBottom(3);
@@ -292,15 +323,24 @@ void MatchDrawer::resized()
     refTitleLabel_.setBounds(b.removeFromTop(14));
     b.removeFromTop(3);
 
-    // Analyze | Clear — single row at bottom of reference section
+    // Analyze — single button at bottom of reference section
     auto refButtons = b.removeFromBottom(22);
-    clearRefButton_.setBounds(refButtons.removeFromRight(50));
-    refButtons.removeFromRight(4);
-    analyzeRefsButton_.setBounds(refButtons.removeFromLeft(70));
+    analyzeRefsButton_.setBounds(refButtons.removeFromLeft(kBtnW));
     b.removeFromBottom(3);
 
     dropZoneBounds_ = b;
-    refFilesLabel_.setBounds(refFileNames_.isEmpty() ? juce::Rectangle<int>{} : b.reduced(4));
+
+    // Lay out per-file rows inside drop zone
+    auto rowArea = b.reduced(4, 2);
+    for (auto& row : refFileRows_)
+    {
+        if (rowArea.getHeight() < kRowH) break;
+        auto rowBounds = rowArea.removeFromTop(kRowH);
+        rowArea.removeFromTop(kRowGap);
+        row.removeBtn->setBounds(rowBounds.removeFromRight(kXBtnW));
+        rowBounds.removeFromRight(2);
+        row.label->setBounds(rowBounds);
+    }
 }
 
 void MatchDrawer::setInitialIrSize(int size)
@@ -357,16 +397,9 @@ void MatchDrawer::filesDropped(const juce::StringArray& files, int, int)
         }
     }
 
-    if (!refFileNames_.isEmpty())
-    {
-        juce::StringArray truncated;
-        for (const auto& name : refFileNames_)
-            truncated.add(truncateName(name, 35));
-        refFilesLabel_.setText(truncated.joinIntoString("\n"), juce::dontSendNotification);
-        updateRefTitle();
-    }
-
-    resized(); // update drop zone / file list visibility
+    updateRefTitle();
+    rebuildRefFileRows();
+    resized();
     repaint();
 }
 

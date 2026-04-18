@@ -50,6 +50,7 @@ public:
     void analyzeReferences() override;
     void applyCorrection() override;
     void setMaxCorrectionDb(float maxDb) override;
+    void removeReferenceFile(int index) override;
 
     void setIrSize(int blockSize);
     int getIrSize() const { return irSize_; }

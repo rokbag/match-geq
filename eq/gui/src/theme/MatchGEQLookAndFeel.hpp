@@ -29,6 +29,12 @@ public:
         bool shouldDrawButtonAsHighlighted,
         bool shouldDrawButtonAsDown) override;
 
+    void drawButtonText(
+        juce::Graphics&,
+        juce::TextButton&,
+        bool shouldDrawButtonAsHighlighted,
+        bool shouldDrawButtonAsDown) override;
+
     void drawToggleButton(
         juce::Graphics&,
         juce::ToggleButton&,

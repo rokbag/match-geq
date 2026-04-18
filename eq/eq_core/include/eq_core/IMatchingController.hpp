@@ -22,6 +22,8 @@ public:
     // Max correction in dB applied by the matching engine (default 6.0).
     // Should match the EQ display range so corrections are not clipped by sliders.
     virtual void setMaxCorrectionDb(float maxDb) = 0;
+
+    virtual void removeReferenceFile(int index) = 0;
 };
 
 } // namespace eq_core

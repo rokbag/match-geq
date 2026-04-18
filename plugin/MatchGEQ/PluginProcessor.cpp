@@ -279,6 +279,19 @@ void PluginProcessor::setMaxCorrectionDb(float maxDb)
     maxCorrectionDb_ = maxDb;
 }
 
+void PluginProcessor::removeReferenceFile(int index)
+{
+    if (index < 0 || index >= static_cast<int>(referenceFiles_.size())) return;
+    referenceFiles_.erase(referenceFiles_.begin() + index);
+    matchingStatus_.setRefCount(static_cast<int>(referenceFiles_.size()));
+    std::vector<std::string> names;
+    for (const auto& p : referenceFiles_)
+        names.push_back(p.filename().string());
+    matchingStatus_.setReferenceFileNames(std::move(names));
+    refSpectrum_.reset();
+    matchingStatus_.clearRefSpectrum();
+}
+
 eq_core::IEqModel& PluginProcessor::getEqModel()
 {
     return eqModel_;

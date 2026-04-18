@@ -162,27 +162,31 @@ void MatchGEQLookAndFeel::drawButtonBackground(
     bool isHighlighted,
     bool isDown)
 {
-    auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
+    auto bounds = button.getLocalBounds().toFloat().reduced(1.5f);
     auto baseColour = backgroundColour.withAlpha(1.0f);
 
     if (isDown)
-        baseColour = baseColour.brighter(0.1f);
+        baseColour = baseColour.brighter(0.15f);
     else if (isHighlighted)
-        baseColour = baseColour.brighter(0.07f);
+        baseColour = baseColour.brighter(0.08f);
 
-    juce::ColourGradient btnGrad(
-        baseColour.brighter(0.12f),
-        bounds.getX(),
-        bounds.getY(),
-        baseColour.darker(0.08f),
-        bounds.getX(),
-        bounds.getBottom(),
-        false);
-    g.setGradientFill(btnGrad);
+    g.setColour(baseColour);
     g.fillRoundedRectangle(bounds, 4.0f);
 
     g.setColour(colors::kSliderBorder);
     g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
+}
+
+void MatchGEQLookAndFeel::drawButtonText(
+    juce::Graphics& g,
+    juce::TextButton& button,
+    bool /*isHighlighted*/,
+    bool /*isDown*/)
+{
+    g.setFont(juce::FontOptions(9.5f));
+    auto colourId = button.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId;
+    g.setColour(button.findColour(colourId));
+    g.drawText(button.getButtonText(), button.getLocalBounds(), juce::Justification::centred, false);
 }
 
 void MatchGEQLookAndFeel::drawToggleButton(
