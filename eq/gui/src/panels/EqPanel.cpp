@@ -69,9 +69,13 @@ void EqPanel::resized()
     bounds.removeFromRight(kScaleLabelWidth);
     sliderArea_ = bounds;
 
-    int sliderWidth = bounds.getWidth() / eq_core::kNumBands;
+    float sliderWidthF = static_cast<float>(bounds.getWidth()) / eq_core::kNumBands;
     for (int i = 0; i < eq_core::kNumBands; ++i)
-        sliders_[i]->setBounds(bounds.removeFromLeft(sliderWidth));
+    {
+        int left = static_cast<int>(bounds.getX() + static_cast<float>(i) * sliderWidthF);
+        int right = static_cast<int>(bounds.getX() + static_cast<float>(i + 1) * sliderWidthF);
+        sliders_[i]->setBounds(left, bounds.getY(), right - left, bounds.getHeight());
+    }
 }
 
 void EqPanel::paint(juce::Graphics& g)

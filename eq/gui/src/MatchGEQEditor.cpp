@@ -3,6 +3,7 @@
 #include "panels/ControlBar.hpp"
 #include "panels/EqPanel.hpp"
 #include "panels/MatchDrawer.hpp"
+#include "theme/Colors.hpp"
 #include "theme/MatchGEQLookAndFeel.hpp"
 #include "widgets/EqCurveDisplay.hpp"
 #include "widgets/FrequencyLabels.hpp"
@@ -38,7 +39,7 @@ MatchGEQEditor::MatchGEQEditor(
 
     // Strength slider (vertical, 0-100%)
     strengthSlider_.setSliderStyle(juce::Slider::LinearVertical);
-    strengthSlider_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 50, 14);
+    strengthSlider_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 38, 14);
     strengthSlider_.setRange(0.0, 100.0, 1.0);
     strengthSlider_.setValue(100.0, juce::dontSendNotification);
     strengthSlider_.setTextValueSuffix("%");
@@ -176,9 +177,24 @@ void MatchGEQEditor::paint(juce::Graphics& g)
     constexpr int kControlBarH = 36;
     constexpr int kCurveH = 220;
     constexpr int kFreqLabelsH = 16;
+    constexpr int kRightColW = 41;
+
+    // Paint gradient behind strength slider to match EqCurveDisplay background
+    {
+        juce::ColourGradient bg(
+            colors::kBackground.darker(0.3f),
+            0.0f,
+            static_cast<float>(kControlBarH),
+            colors::kBackground.brighter(0.05f),
+            0.0f,
+            static_cast<float>(kControlBarH + kCurveH),
+            false);
+        g.setGradientFill(bg);
+        g.fillRect(getWidth() - kRightColW, kControlBarH, kRightColW, kCurveH);
+    }
+
     float w = static_cast<float>(getWidth());
     g.setColour(juce::Colour(0x26FFFFFF));
-
     g.drawHorizontalLine(kControlBarH, 0.0f, w);
     g.drawHorizontalLine(kControlBarH + kCurveH, 0.0f, w);
     g.drawHorizontalLine(kControlBarH + kCurveH + kFreqLabelsH, 0.0f, w);
@@ -195,7 +211,7 @@ void MatchGEQEditor::resized()
 
     animator_.cancelAllAnimations(true);
 
-    auto bounds = getLocalBounds();
+    auto bounds = getLocalBounds().withTrimmedBottom(16);
 
     controlBar_->setBounds(bounds.removeFromTop(kControlBarH));
 
@@ -203,6 +219,8 @@ void MatchGEQEditor::resized()
     strengthSlider_.setBounds(rightCol.removeFromTop(kCurveH));
     rightCol.removeFromTop(kFreqLabelsH);
     outputGainSlider_.setBounds(rightCol);
+
+    bounds.removeFromLeft(4);
 
     curveDisplay_->setBounds(bounds.removeFromTop(kCurveH));
 

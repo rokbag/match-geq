@@ -7,6 +7,11 @@
 namespace gui
 {
 
+namespace
+{
+constexpr float kButtonFontSize = 14.0f;
+}
+
 MatchGEQLookAndFeel::MatchGEQLookAndFeel()
 {
     setColour(juce::ResizableWindow::backgroundColourId, colors::kBackground);
@@ -15,7 +20,7 @@ MatchGEQLookAndFeel::MatchGEQLookAndFeel()
     setColour(juce::Slider::thumbColourId, colors::kSliderThumbTop);
     setColour(juce::Slider::trackColourId, colors::kSliderActiveFill);
     setColour(juce::Slider::textBoxTextColourId, colors::kTextPrimary);
-    setColour(juce::Slider::textBoxBackgroundColourId, colors::kPanelBackground);
+    setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
 
     setColour(juce::Label::textColourId, colors::kTextPrimary);
@@ -60,13 +65,26 @@ void MatchGEQLookAndFeel::drawLinearSlider(
         g.setColour(colors::kSliderGroove);
         g.fillRoundedRectangle(trackX - trackWidth * 0.5f, trackTop, trackWidth, trackBottom - trackTop, 1.5f);
 
-        // Active fill from 0dB (center) to thumb
-        float fillTop = std::min(sliderPos, centerY);
-        float fillBottom = std::max(sliderPos, centerY);
-        if (fillBottom - fillTop > 1.0f)
+        // Active fill: unipolar (min>=0) → bottom to thumb; bipolar → center to thumb
+        if (slider.getMinimum() >= 0.0)
         {
-            g.setColour(colors::kSliderActiveFill);
-            g.fillRoundedRectangle(trackX - trackWidth * 0.5f, fillTop, trackWidth, fillBottom - fillTop, 1.5f);
+            if (trackBottom - sliderPos > 1.0f)
+            {
+                g.setColour(colors::kSliderActiveFill);
+                g.fillRoundedRectangle(
+                    trackX - trackWidth * 0.5f, sliderPos, trackWidth, trackBottom - sliderPos, 1.5f);
+            }
+        }
+        else
+        {
+            float fillTop = std::min(sliderPos, centerY);
+            float fillBottom = std::max(sliderPos, centerY);
+            if (fillBottom - fillTop > 1.0f)
+            {
+                g.setColour(colors::kSliderActiveFill);
+                g.fillRoundedRectangle(
+                    trackX - trackWidth * 0.5f, fillTop, trackWidth, fillBottom - fillTop, 1.5f);
+            }
         }
 
         // Thumb
@@ -183,7 +201,7 @@ void MatchGEQLookAndFeel::drawButtonText(
     bool /*isHighlighted*/,
     bool /*isDown*/)
 {
-    g.setFont(juce::FontOptions(9.5f));
+    g.setFont(juce::FontOptions(kButtonFontSize));
     auto colourId = button.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId;
     g.setColour(button.findColour(colourId));
     g.drawText(button.getButtonText(), button.getLocalBounds(), juce::Justification::centred, false);
@@ -209,6 +227,7 @@ void MatchGEQLookAndFeel::drawToggleButton(
     g.setColour(colors::kSliderBorder);
     g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
 
+    g.setFont(juce::FontOptions(kButtonFontSize));
     g.setColour(button.getToggleState() ? juce::Colours::white : colors::kTextPrimary);
     g.drawText(button.getButtonText(), bounds, juce::Justification::centred);
 }

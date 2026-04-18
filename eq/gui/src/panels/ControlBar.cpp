@@ -63,11 +63,11 @@ void ControlBar::resized()
 {
     auto bounds = getLocalBounds().reduced(4);
     panelToggleButton_.setBounds(bounds.removeFromLeft(60));
-    bounds.removeFromLeft(4);
-    resetButton_.setBounds(bounds.removeFromLeft(60));
-    bounds.removeFromLeft(4);
-    rangeButton_.setBounds(bounds.removeFromLeft(80));
     bypassButton_.setBounds(bounds.removeFromRight(70));
+    bounds.removeFromRight(4);
+    rangeButton_.setBounds(bounds.removeFromRight(60));
+    bounds.removeFromRight(4);
+    resetButton_.setBounds(bounds.removeFromRight(60));
     constexpr int kTitleW = 200;
     titleLabel_.setBounds((getWidth() - kTitleW) / 2, bounds.getY(), kTitleW, bounds.getHeight());
 }
