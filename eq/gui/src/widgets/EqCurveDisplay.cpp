@@ -87,7 +87,7 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     constexpr int kFreqLabelH = 12;
 
     auto bounds = getLocalBounds().toFloat();
-    auto plotRect = bounds.withTrimmedLeft(kScaleW);
+    auto plotRect = bounds.withTrimmedLeft(kScaleW).withTrimmedRight(kScaleW);
     float centerY = bounds.getCentreY();
     float halfH = bounds.getHeight() * 0.45f;
 
@@ -132,6 +132,14 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         juce::String label = isZero ? "0" : (db > 0 ? "+" : "") + juce::String(static_cast<int>(db));
         g.setColour(colors::kTextSecondary);
         g.drawText(label, 0, static_cast<int>(y) - 6, kScaleW - 2, 12, juce::Justification::centredRight, false);
+        g.drawText(
+            label,
+            static_cast<int>(bounds.getRight()) - kScaleW + 2,
+            static_cast<int>(y) - 6,
+            kScaleW - 2,
+            12,
+            juce::Justification::centredLeft,
+            false);
     }
 
     // --- Freq labels at bottom of curve display (major frequencies only) ---

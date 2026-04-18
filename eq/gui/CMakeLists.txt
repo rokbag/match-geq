@@ -20,9 +20,7 @@ target_sources(gui
         src/panels/ControlBar.cpp
         src/panels/MatchDrawer.hpp
         src/panels/MatchDrawer.cpp
-        src/panels/BottomStrip.hpp
-        src/panels/BottomStrip.cpp
-        include/gui/MatchGEQEditor.hpp
+include/gui/MatchGEQEditor.hpp
 )
 
 target_include_directories(gui

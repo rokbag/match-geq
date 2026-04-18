@@ -18,7 +18,6 @@ class MatchDrawer;
 class EqPanel;
 class EqCurveDisplay;
 class FrequencyLabels;
-class BottomStrip;
 class MatchGEQLookAndFeel;
 
 class MatchGEQEditor : public juce::Component
@@ -51,8 +50,10 @@ private:
     std::unique_ptr<EqCurveDisplay> curveDisplay_;
     std::unique_ptr<FrequencyLabels> freqLabels_;
     std::unique_ptr<EqPanel> eqPanel_;
-    std::unique_ptr<BottomStrip> bottomStrip_;
     std::unique_ptr<MatchDrawer> matchDrawer_;
+    juce::Slider strengthSlider_;
+    juce::Slider outputGainSlider_;
+    std::unique_ptr<juce::SliderParameterAttachment> outputGainAttachment_;
     juce::ComponentAnimator animator_;
     bool drawerVisible_ = false;
     juce::TooltipWindow tooltipWindow_{this, 700};

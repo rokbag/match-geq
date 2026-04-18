@@ -12,21 +12,24 @@ namespace gui
 class ControlBar : public juce::Component
 {
 public:
-    ControlBar(eq_core::IEqModel& model, juce::AudioParameterFloat& outputGainParam);
+    explicit ControlBar(eq_core::IEqModel& model);
 
     void paint(juce::Graphics& g) override;
     void resized() override;
 
     std::function<void()> onPanelToggled;
+    std::function<void()> onReset;
+    std::function<void()> onRangeToggled;
+
+    void setRangeText(const juce::String& text);
 
 private:
     eq_core::IEqModel& model_;
     juce::TextButton panelToggleButton_;
+    juce::TextButton resetButton_{"Reset"};
+    juce::TextButton rangeButton_;
     juce::Label titleLabel_{"title", "MatchGEQ"};
     juce::ToggleButton bypassButton_{"Bypass"};
-    juce::Label outLabel_{"out", "OUT"};
-    juce::Slider outputGainSlider_;
-    juce::SliderParameterAttachment outputGainAttachment_;
 };
 
 } // namespace gui

@@ -1,6 +1,5 @@
 #include "gui/MatchGEQEditor.hpp"
 
-#include "panels/BottomStrip.hpp"
 #include "panels/ControlBar.hpp"
 #include "panels/EqPanel.hpp"
 #include "panels/MatchDrawer.hpp"
@@ -24,35 +23,42 @@ MatchGEQEditor::MatchGEQEditor(
     lookAndFeel_ = std::make_unique<MatchGEQLookAndFeel>();
     setLookAndFeel(lookAndFeel_.get());
 
-    controlBar_ = std::make_unique<ControlBar>(model, outputGainParam);
+    controlBar_ = std::make_unique<ControlBar>(model);
     curveDisplay_ = std::make_unique<EqCurveDisplay>();
     curveDisplay_->setRealtimeSpectrum(spectrum);
     freqLabels_ = std::make_unique<FrequencyLabels>();
     eqPanel_ = std::make_unique<EqPanel>(model);
-    bottomStrip_ = std::make_unique<BottomStrip>();
     matchDrawer_ = std::make_unique<MatchDrawer>(model, status, controller);
 
     addAndMakeVisible(*controlBar_);
     addAndMakeVisible(*curveDisplay_);
     addAndMakeVisible(*freqLabels_);
     addAndMakeVisible(*eqPanel_);
-    addAndMakeVisible(*bottomStrip_);
     addChildComponent(*matchDrawer_); // hidden initially
 
-    // Bottom strip callbacks
-    bottomStrip_->onReset = [this]() { model_.resetAllBands(); };
+    // Strength slider (vertical, 0-100%)
+    strengthSlider_.setSliderStyle(juce::Slider::LinearVertical);
+    strengthSlider_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 50, 14);
+    strengthSlider_.setRange(0.0, 100.0, 1.0);
+    strengthSlider_.setValue(100.0, juce::dontSendNotification);
+    strengthSlider_.setTextValueSuffix("%");
+    strengthSlider_.setDoubleClickReturnValue(true, 100.0);
+    strengthSlider_.setTooltip("Match strength");
+    strengthSlider_.setLookAndFeel(lookAndFeel_.get());
+    strengthSlider_.onValueChange = [this]()
+    { model_.setStrength(static_cast<float>(strengthSlider_.getValue()) / 100.0f); };
+    addAndMakeVisible(strengthSlider_);
 
-    bottomStrip_->onRangeToggled = [this]()
-    {
-        float newMax = (eqPanel_->getMaxDb() == 6.0f) ? 12.0f : 6.0f;
-        eqPanel_->setRange(newMax);
-        curveDisplay_->setDisplayRange(newMax);
-        controller_.setMaxCorrectionDb(newMax);
-        bottomStrip_->setRangeText(
-            newMax == 6.0f ? juce::String(juce::CharPointer_UTF8("\u00b16 dB"))
-                           : juce::String(juce::CharPointer_UTF8("\u00b112 dB")));
-    };
+    // Output gain slider (vertical, -12..+12 dB)
+    outputGainSlider_.setSliderStyle(juce::Slider::LinearVertical);
+    outputGainSlider_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 50, 14);
+    outputGainSlider_.setDoubleClickReturnValue(true, 0.0);
+    outputGainSlider_.setTooltip("Output gain");
+    outputGainSlider_.setLookAndFeel(lookAndFeel_.get());
+    addAndMakeVisible(outputGainSlider_);
+    outputGainAttachment_ = std::make_unique<juce::SliderParameterAttachment>(outputGainParam, outputGainSlider_);
 
+    // ControlBar callbacks
     controlBar_->onPanelToggled = [this]()
     {
         if (drawerVisible_)
@@ -61,14 +67,25 @@ MatchGEQEditor::MatchGEQEditor(
             openDrawer();
     };
 
-    bottomStrip_->onStrengthChanged = [this](float percent) { model_.setStrength(percent / 100.0f); };
+    controlBar_->onReset = [this]() { model_.resetAllBands(); };
+
+    controlBar_->onRangeToggled = [this]()
+    {
+        float newMax = (eqPanel_->getMaxDb() == 6.0f) ? 12.0f : 6.0f;
+        eqPanel_->setRange(newMax);
+        curveDisplay_->setDisplayRange(newMax);
+        controller_.setMaxCorrectionDb(newMax);
+        controlBar_->setRangeText(
+            newMax == 6.0f ? juce::String(juce::CharPointer_UTF8("\u00b16 dB"))
+                           : juce::String(juce::CharPointer_UTF8("\u00b112 dB")));
+    };
 
     matchDrawer_->onIrSizeChanged = [this](int size)
     {
         if (onIrSizeChanged) onIrSizeChanged(size);
     };
 
-    // Model callbacks — update curveDisplay_ and dbStrip_
+    // Model callbacks
     juce::Component::SafePointer<MatchGEQEditor> safeThis(this);
 
     model_.registerBandChangedCallback(
@@ -104,7 +121,8 @@ MatchGEQEditor::MatchGEQEditor(
                 {
                     if (safeThis == nullptr) return;
                     safeThis->curveDisplay_->updateStrength(strength);
-                    safeThis->bottomStrip_->setStrength(strength * 100.0f);
+                    safeThis->strengthSlider_.setValue(
+                        static_cast<double>(strength) * 100.0, juce::dontSendNotification);
                 });
         });
 
@@ -135,10 +153,10 @@ MatchGEQEditor::MatchGEQEditor(
     controller_.setMaxCorrectionDb(eqPanel_->getMaxDb());
     curveDisplay_->updateGains(initGains);
     curveDisplay_->updateStrength(model_.getStrength());
-    bottomStrip_->setStrength(model_.getStrength() * 100.0f);
+    strengthSlider_.setValue(static_cast<double>(model_.getStrength()) * 100.0, juce::dontSendNotification);
     if (status_.hasRefSpectrum()) curveDisplay_->updateRefBands(status_.getRefSpectrumBands());
 
-    setSize(1100, 620);
+    setSize(1170, 586);
 }
 
 void MatchGEQEditor::setInitialIrSize(int size)
@@ -155,18 +173,15 @@ void MatchGEQEditor::paint(juce::Graphics& g)
 {
     g.fillAll(findColour(juce::ResizableWindow::backgroundColourId));
 
-    // Section separators
     constexpr int kControlBarH = 36;
     constexpr int kCurveH = 220;
     constexpr int kFreqLabelsH = 16;
-    constexpr int kBottomStripH = 34;
     float w = static_cast<float>(getWidth());
-    g.setColour(juce::Colour(0x26FFFFFF)); // ~15% white
+    g.setColour(juce::Colour(0x26FFFFFF));
 
     g.drawHorizontalLine(kControlBarH, 0.0f, w);
     g.drawHorizontalLine(kControlBarH + kCurveH, 0.0f, w);
     g.drawHorizontalLine(kControlBarH + kCurveH + kFreqLabelsH, 0.0f, w);
-    g.drawHorizontalLine(getHeight() - kBottomStripH, 0.0f, w);
 }
 
 void MatchGEQEditor::resized()
@@ -174,8 +189,8 @@ void MatchGEQEditor::resized()
     constexpr int kControlBarH = 36;
     constexpr int kCurveH = 220;
     constexpr int kFreqLabelsH = 16;
-    constexpr int kBottomStripH = 34;
     constexpr int kScaleW = 24;
+    constexpr int kRightColW = 41;
     constexpr int kPanelW = 240;
 
     animator_.cancelAllAnimations(true);
@@ -183,14 +198,18 @@ void MatchGEQEditor::resized()
     auto bounds = getLocalBounds();
 
     controlBar_->setBounds(bounds.removeFromTop(kControlBarH));
+
+    auto rightCol = bounds.removeFromRight(kRightColW);
+    strengthSlider_.setBounds(rightCol.removeFromTop(kCurveH));
+    rightCol.removeFromTop(kFreqLabelsH);
+    outputGainSlider_.setBounds(rightCol);
+
     curveDisplay_->setBounds(bounds.removeFromTop(kCurveH));
 
     auto freqRow = bounds.removeFromTop(kFreqLabelsH);
-    freqLabels_->setBounds(freqRow.withTrimmedLeft(kScaleW));
+    freqLabels_->setBounds(freqRow.withTrimmedLeft(kScaleW).withTrimmedRight(kScaleW));
 
-    auto bottomRow = bounds.removeFromBottom(kBottomStripH);
     eqPanel_->setBounds(bounds);
-    bottomStrip_->setBounds(bottomRow);
 
     if (drawerVisible_) matchDrawer_->setBounds(0, kControlBarH, kPanelW, kCurveH + kFreqLabelsH);
 }

@@ -5,8 +5,7 @@
 namespace gui
 {
 
-ControlBar::ControlBar(eq_core::IEqModel& model, juce::AudioParameterFloat& outputGainParam)
-    : model_(model), outputGainAttachment_(outputGainParam, outputGainSlider_)
+ControlBar::ControlBar(eq_core::IEqModel& model) : model_(model)
 {
     panelToggleButton_.setButtonText("MATCH");
     panelToggleButton_.setTooltip("Open / close Match panel");
@@ -16,6 +15,21 @@ ControlBar::ControlBar(eq_core::IEqModel& model, juce::AudioParameterFloat& outp
     };
     addAndMakeVisible(panelToggleButton_);
 
+    resetButton_.onClick = [this]()
+    {
+        if (onReset) onReset();
+    };
+    resetButton_.setTooltip("Reset all bands to 0 dB");
+    addAndMakeVisible(resetButton_);
+
+    rangeButton_.setButtonText(juce::String(juce::CharPointer_UTF8("\u00b16 dB")));
+    rangeButton_.onClick = [this]()
+    {
+        if (onRangeToggled) onRangeToggled();
+    };
+    rangeButton_.setTooltip(juce::String(juce::CharPointer_UTF8("Toggle \u00b16 / \u00b112 dB range")));
+    addAndMakeVisible(rangeButton_);
+
     titleLabel_.setFont(juce::FontOptions(16.0f, juce::Font::bold));
     titleLabel_.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(titleLabel_);
@@ -23,17 +37,6 @@ ControlBar::ControlBar(eq_core::IEqModel& model, juce::AudioParameterFloat& outp
     bypassButton_.onClick = [this]() { model_.setBypassed(bypassButton_.getToggleState()); };
     bypassButton_.setTooltip("Bypass EQ");
     addAndMakeVisible(bypassButton_);
-
-    outLabel_.setFont(juce::FontOptions(9.0f));
-    outLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
-    outLabel_.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(outLabel_);
-
-    outputGainSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
-    outputGainSlider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 20);
-    outputGainSlider_.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    outputGainSlider_.setTooltip("Output gain");
-    addAndMakeVisible(outputGainSlider_);
 
     juce::Component::SafePointer<ControlBar> safeThis(this);
 
@@ -61,12 +64,17 @@ void ControlBar::resized()
     auto bounds = getLocalBounds().reduced(4);
     panelToggleButton_.setBounds(bounds.removeFromLeft(60));
     bounds.removeFromLeft(4);
+    resetButton_.setBounds(bounds.removeFromLeft(60));
+    bounds.removeFromLeft(4);
+    rangeButton_.setBounds(bounds.removeFromLeft(80));
     bypassButton_.setBounds(bounds.removeFromRight(70));
-    outLabel_.setBounds(bounds.removeFromRight(30));
-    outputGainSlider_.setBounds(bounds.removeFromRight(130));
-    // Title centered in full bar width
     constexpr int kTitleW = 200;
     titleLabel_.setBounds((getWidth() - kTitleW) / 2, bounds.getY(), kTitleW, bounds.getHeight());
+}
+
+void ControlBar::setRangeText(const juce::String& text)
+{
+    rangeButton_.setButtonText(text);
 }
 
 } // namespace gui

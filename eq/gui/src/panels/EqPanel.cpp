@@ -66,6 +66,7 @@ void EqPanel::resized()
 {
     auto bounds = getLocalBounds();
     bounds.removeFromLeft(kScaleLabelWidth);
+    bounds.removeFromRight(kScaleLabelWidth);
     sliderArea_ = bounds;
 
     int sliderWidth = bounds.getWidth() / eq_core::kNumBands;
@@ -94,6 +95,14 @@ void EqPanel::paint(juce::Graphics& g)
         g.setColour(colors::kTextSecondary);
         g.drawText(
             label, 0, static_cast<int>(y) - 6, kScaleLabelWidth - 2, 12, juce::Justification::centredRight, false);
+        g.drawText(
+            label,
+            getRight() - kScaleLabelWidth + 2,
+            static_cast<int>(y) - 6,
+            kScaleLabelWidth - 2,
+            12,
+            juce::Justification::centredLeft,
+            false);
     }
 }
 
