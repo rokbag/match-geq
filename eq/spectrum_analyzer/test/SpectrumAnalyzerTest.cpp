@@ -28,8 +28,8 @@ TEST(SpectrumAnalyzerTest, SineWavePeaksAtCorrectBin)
     std::vector<float> sine(numSamples);
     for (int i = 0; i < numSamples; ++i)
     {
-        sine[i] = std::sin(2.0f * std::numbers::pi_v<float> * freq * static_cast<float>(i) /
-                           static_cast<float>(sampleRate));
+        sine[i] =
+            std::sin(2.0f * std::numbers::pi_v<float> * freq * static_cast<float>(i) / static_cast<float>(sampleRate));
     }
 
     SpectrumAnalyzer analyzer(4096);
@@ -63,13 +63,15 @@ TEST(SpectrumAnalyzerTest, AverageOfIdenticalSpectra)
     std::array<SpectrumData, 2> spectra = {s1, s2};
     auto result = SpectrumAnalyzer::average(spectra);
 
-    EXPECT_FLOAT_EQ(result.magnitudeDb[0], -10.0f);
-    EXPECT_FLOAT_EQ(result.magnitudeDb[1], -20.0f);
-    EXPECT_FLOAT_EQ(result.magnitudeDb[2], -30.0f);
+    // After median normalization: median={-20}, normalized={10,0,-10} for both → average={10,0,-10}
+    EXPECT_FLOAT_EQ(result.magnitudeDb[0], 10.0f);
+    EXPECT_FLOAT_EQ(result.magnitudeDb[1], 0.0f);
+    EXPECT_FLOAT_EQ(result.magnitudeDb[2], -10.0f);
 }
 
 TEST(SpectrumAnalyzerTest, AverageOfDifferentSpectra)
 {
+    // s1 and s2 have the same shape but different levels — average should reflect the common shape
     SpectrumData s1;
     s1.magnitudeDb = {0.0f, -10.0f};
     s1.sampleRate = 44100.0;
@@ -83,6 +85,7 @@ TEST(SpectrumAnalyzerTest, AverageOfDifferentSpectra)
     std::array<SpectrumData, 2> spectra = {s1, s2};
     auto result = SpectrumAnalyzer::average(spectra);
 
-    EXPECT_FLOAT_EQ(result.magnitudeDb[0], -10.0f);
-    EXPECT_FLOAT_EQ(result.magnitudeDb[1], -20.0f);
+    // s1 median=0 → {0,-10}; s2 median=-20 → {0,-10}; average={0,-10}
+    EXPECT_FLOAT_EQ(result.magnitudeDb[0], 0.0f);
+    EXPECT_FLOAT_EQ(result.magnitudeDb[1], -10.0f);
 }

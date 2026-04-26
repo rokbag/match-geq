@@ -32,8 +32,8 @@ SpectrumData SpectrumAnalyzer::analyze(std::span<const float> audioData, double 
         // Apply Hann window
         for (int i = 0; i < fftSize_; ++i)
         {
-            float window = 0.5f * (1.0f - std::cos(2.0f * pi * static_cast<float>(i) /
-                                                   static_cast<float>(fftSize_ - 1)));
+            float window =
+                0.5f * (1.0f - std::cos(2.0f * pi * static_cast<float>(i) / static_cast<float>(fftSize_ - 1)));
             frame[i] = audioData[start + i] * window;
         }
         std::fill(frame.begin() + fftSize_, frame.end(), 0.0f);
@@ -70,24 +70,32 @@ SpectrumData SpectrumAnalyzer::analyze(std::span<const float> audioData, double 
 
 SpectrumData SpectrumAnalyzer::average(std::span<const SpectrumData> spectra)
 {
-    if (spectra.empty())
-        return {};
+    if (spectra.empty()) return {};
+
+    auto computeMedian = [](const std::vector<float>& v) -> float
+    {
+        std::vector<float> sorted(v);
+        auto mid = sorted.begin() + static_cast<ptrdiff_t>(sorted.size() / 2);
+        std::nth_element(sorted.begin(), mid, sorted.end());
+        return *mid;
+    };
 
     SpectrumData result;
     result.sampleRate = spectra[0].sampleRate;
     result.fftSize = spectra[0].fftSize;
     result.magnitudeDb.resize(spectra[0].magnitudeDb.size(), 0.0f);
 
-    for (const auto &s : spectra)
+    for (const auto& s : spectra)
     {
+        const float med = computeMedian(s.magnitudeDb);
         for (size_t i = 0; i < result.magnitudeDb.size() && i < s.magnitudeDb.size(); ++i)
         {
-            result.magnitudeDb[i] += s.magnitudeDb[i];
+            result.magnitudeDb[i] += s.magnitudeDb[i] - med;
         }
     }
 
     auto n = static_cast<float>(spectra.size());
-    for (auto &db : result.magnitudeDb)
+    for (auto& db : result.magnitudeDb)
     {
         db /= n;
     }
