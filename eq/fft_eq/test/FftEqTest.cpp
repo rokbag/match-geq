@@ -1,5 +1,7 @@
 #include "fft_eq/FftEq.hpp"
 
+#include "eq_core/EqModel.hpp"
+
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -168,6 +170,232 @@ TEST(FftEqTest, ResetClearsState)
 
     for (int i = 0; i < n; ++i)
         EXPECT_NEAR(output[i], 0.0f, 1e-6f) << "non-zero after reset at " << i;
+}
+
+// Checks that steady-state processing of a pure sine with constant gains produces no
+// sample-level discontinuities (clicks) at OLA block boundaries.
+TEST(FftEqTest, SteadyStateNoClicks)
+{
+    constexpr double sampleRate = 44100.0;
+    constexpr int blockSize = FftEq::kDefaultBlockSize;
+    constexpr int totalSamples = blockSize * 18; // covers 16 OLA blocks after latency
+
+    std::array<float, eq_core::kNumBands> gains{};
+    gains.fill(0.0f);
+    gains[17] = 6.0f; // +6dB at ~1kHz — non-trivial but moderate
+
+    FftEq eq;
+    eq.prepare(sampleRate);
+    eq.setGains(gains);
+
+    std::vector<float> input(totalSamples);
+    for (int i = 0; i < totalSamples; ++i)
+        input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / static_cast<float>(sampleRate));
+
+    auto output = processSignal(eq, input, 512);
+
+    // For 440Hz boosted by at most 12dB (4×), max derivative ≈ 4 × 2π × 440/44100 ≈ 0.25/sample.
+    // A click causes a jump >> 0.5, so this threshold safely separates bugs from valid signal.
+    constexpr float kClickThreshold = 0.5f;
+    for (int i = blockSize + 1; i < totalSamples; ++i)
+    {
+        float delta = std::abs(output[i] - output[i - 1]);
+        EXPECT_LT(delta, kClickThreshold)
+            << "click at sample " << i << " (block boundary: " << (i % blockSize == 0) << ")";
+    }
+}
+
+// Same as SteadyStateNoClicks but with the extreme alternating ±12dB setting the user reported.
+TEST(FftEqTest, SteadyStateNoClicksExtremeComb)
+{
+    constexpr double sampleRate = 44100.0;
+    constexpr int blockSize = FftEq::kDefaultBlockSize;
+    constexpr int totalSamples = blockSize * 18;
+
+    std::array<float, eq_core::kNumBands> gains{};
+    for (int i = 0; i < eq_core::kNumBands; ++i)
+        gains[i] = (i % 2 == 0) ? 12.0f : -12.0f;
+
+    FftEq eq;
+    eq.prepare(sampleRate);
+    eq.setGains(gains);
+
+    std::vector<float> input(totalSamples);
+    for (int i = 0; i < totalSamples; ++i)
+        input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / static_cast<float>(sampleRate));
+
+    auto output = processSignal(eq, input, 512);
+
+    // Even after a comb filter, output at a single sine frequency is still a sine.
+    // Max derivative for amplitude 4× at 440Hz ≈ 0.25/sample; threshold 1.0 gives 4× margin.
+    constexpr float kClickThreshold = 1.0f;
+    for (int i = blockSize + 1; i < totalSamples; ++i)
+    {
+        float delta = std::abs(output[i] - output[i - 1]);
+        EXPECT_LT(delta, kClickThreshold)
+            << "click at sample " << i << " (block boundary: " << (i % blockSize == 0) << ")";
+    }
+}
+
+// Integration test: mirrors PluginProcessor setup and processBlock exactly.
+// Exercises EqModel → callback → FftEq::setGains → FftEq::process → applyGain.
+static void runProcessBlockIntegration(std::array<float, eq_core::kNumBands> modelGains,
+                                       int dawBufSize,
+                                       float clickThreshold)
+{
+    constexpr double sampleRate = 44100.0;
+    constexpr int blockSize = FftEq::kDefaultBlockSize;
+    constexpr int totalSamples = blockSize * 18;
+
+    eq_core::EqModel model;
+    FftEq eq;
+
+    // Replicate PluginProcessor's updateFftGains callback
+    auto syncGains = [&]()
+    {
+        std::array<float, eq_core::kNumBands> effective;
+        const float strength = model.getStrength();
+        for (int i = 0; i < eq_core::kNumBands; ++i)
+            effective[i] = model.getBandGain(i) * strength;
+        eq.setGains(effective);
+    };
+    model.registerBandChangedCallback([&](int, float) { syncGains(); });
+    model.registerAllBandsChangedCallback([&](std::span<const float>) { syncGains(); });
+    model.registerStrengthChangedCallback([&](float) { syncGains(); });
+
+    // prepareToPlay
+    eq.prepare(sampleRate);
+    syncGains();
+
+    // Set gains via model, the way user interaction does it
+    model.setAllBandGains(modelGains);
+
+    std::vector<float> leftOut, rightOut;
+    leftOut.reserve(totalSamples);
+    rightOut.reserve(totalSamples);
+
+    for (int pos = 0; pos < totalSamples; pos += dawBufSize)
+    {
+        const int n = std::min(dawBufSize, totalSamples - pos);
+        juce::AudioBuffer<float> buffer(2, n); // stereo, as processBlock receives
+
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            auto* data = buffer.getWritePointer(ch);
+            for (int i = 0; i < n; ++i)
+                data[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f
+                                   * static_cast<float>(pos + i) / static_cast<float>(sampleRate));
+        }
+
+        // processBlock body (capture skipped, not bypassed)
+        eq.process(buffer);
+        buffer.applyGain(1.0f); // outputGainParam = 0 dB
+
+        std::copy(buffer.getReadPointer(0), buffer.getReadPointer(0) + n, std::back_inserter(leftOut));
+        std::copy(buffer.getReadPointer(1), buffer.getReadPointer(1) + n, std::back_inserter(rightOut));
+    }
+
+    for (int i = blockSize + 1; i < totalSamples; ++i)
+    {
+        EXPECT_LT(std::abs(leftOut[i] - leftOut[i - 1]), clickThreshold)
+            << "L click at sample " << i << " (block boundary: " << (i % blockSize == 0) << ")";
+        EXPECT_LT(std::abs(rightOut[i] - rightOut[i - 1]), clickThreshold)
+            << "R click at sample " << i << " (block boundary: " << (i % blockSize == 0) << ")";
+    }
+}
+
+TEST(FftEqTest, ProcessBlockIntegration_ModerateGain)
+{
+    std::array<float, eq_core::kNumBands> gains{};
+    gains.fill(0.0f);
+    gains[17] = 6.0f; // +6dB at ~1kHz
+
+    // 440Hz × 2× amplitude: max derivative ≈ 0.125/sample → 0.5 has 4× margin
+    runProcessBlockIntegration(gains, /*dawBufSize=*/128, /*clickThreshold=*/0.5f);
+}
+
+TEST(FftEqTest, ProcessBlockIntegration_ExtremeComb)
+{
+    std::array<float, eq_core::kNumBands> gains{};
+    for (int i = 0; i < eq_core::kNumBands; ++i)
+        gains[i] = (i % 2 == 0) ? 12.0f : -12.0f;
+
+    // Max amplitude after comb filter ≤ 4×; max derivative ≈ 0.25/sample → 1.0 has 4× margin
+    runProcessBlockIntegration(gains, /*dawBufSize=*/128, /*clickThreshold=*/1.0f);
+}
+
+// Reproduces the user-reported artifact: 4 octave-spaced sines (100/200/400/800 Hz),
+// alternating +12/-12 dB on bands 7-10 (100-200 Hz), 128-sample DAW buffer.
+// Expected: no systematic click at ola_offset=3712 (= blockSize - 3×128).
+// If the bug is present, the max delta at ola_offset=3712 will be significantly higher
+// than the max delta at all other offsets.
+TEST(FftEqTest, OctaveSines_AlternatingGains_NoArtifactAt3712)
+{
+    constexpr double sampleRate = 44100.0;
+    constexpr int blockSize = FftEq::kDefaultBlockSize; // 4096
+    constexpr int dawBufSize = 128;
+    constexpr int totalSamples = blockSize * 18;
+
+    // User-reported setup: 4 sliders from 100 Hz alternating +12/-12 dB
+    std::array<float, eq_core::kNumBands> gains{};
+    gains.fill(0.0f);
+    gains[7]  = +12.0f; // 100 Hz
+    gains[8]  = -12.0f; // 125 Hz
+    gains[9]  = +12.0f; // 160 Hz
+    gains[10] = -12.0f; // 200 Hz
+
+    FftEq eq;
+    eq.prepare(sampleRate);
+    eq.setGains(gains);
+
+    // 4 parallel sines at octave intervals; amplitude 0.25 each so combined peak = 1.0
+    constexpr std::array<float, 4> freqs = { 100.0f, 200.0f, 400.0f, 800.0f };
+    constexpr float amp = 0.25f;
+
+    std::vector<float> leftOut;
+    leftOut.reserve(totalSamples);
+
+    for (int pos = 0; pos < totalSamples; pos += dawBufSize)
+    {
+        const int n = std::min(dawBufSize, totalSamples - pos);
+        juce::AudioBuffer<float> buffer(2, n);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            auto* data = buffer.getWritePointer(ch);
+            for (int i = 0; i < n; ++i)
+            {
+                float s = 0.0f;
+                for (float f : freqs)
+                    s += amp * std::sin(2.0f * std::numbers::pi_v<float> * f
+                                        * static_cast<float>(pos + i) / static_cast<float>(sampleRate));
+                data[i] = s;
+            }
+        }
+        eq.process(buffer);
+        buffer.applyGain(1.0f);
+        std::copy(buffer.getReadPointer(0), buffer.getReadPointer(0) + n, std::back_inserter(leftOut));
+    }
+
+    float maxDeltaAt3712 = 0.0f;
+    float maxDeltaAtBlockBoundary = 0.0f;
+
+    for (int i = blockSize + 1; i < totalSamples; ++i)
+    {
+        float delta = std::abs(leftOut[i] - leftOut[i - 1]);
+        int   off   = i % blockSize;
+        if (off == 3712)
+            maxDeltaAt3712 = std::max(maxDeltaAt3712, delta);
+        else if (off == 0)
+            maxDeltaAtBlockBoundary = std::max(maxDeltaAtBlockBoundary, delta);
+    }
+
+    // Natural max inter-sample delta for these sines after EQ ≈ 0.04/sample.
+    // Any systematic OLA artifact will spike well above 0.08.
+    constexpr float kClickThreshold = 0.08f;
+    EXPECT_LT(maxDeltaAt3712, kClickThreshold)
+        << "Systematic artifact at ola_offset=3712";
+    EXPECT_LT(maxDeltaAtBlockBoundary, kClickThreshold)
+        << "Systematic artifact at OLA block boundaries (ola_offset=0)";
 }
 
 TEST(FftEqTest, GainUpdateNoNaN)

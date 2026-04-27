@@ -1,5 +1,6 @@
 #include "spectrum_analyzer/SpectrumAnalyzer.hpp"
 
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <numbers>

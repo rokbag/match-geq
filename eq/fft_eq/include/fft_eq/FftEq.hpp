@@ -55,8 +55,11 @@ private:
     std::array<std::atomic<float>, eq_core::kNumBands> pendingGains_{};
     std::atomic<bool> gainsDirty_{false};
 
-    // Filter response (audio thread only)
+    // Filter magnitude response — built from gains, used to derive H_re_/H_im_ (audio thread only)
     std::vector<float> H_;
+    // Complex minimum-phase filter (same magnitude as H_, causal IR) — audio thread only
+    std::vector<float> H_re_;
+    std::vector<float> H_im_;
 
     // FFT engine — recreated when blockSize changes
     std::unique_ptr<juce::dsp::FFT> fft_;
