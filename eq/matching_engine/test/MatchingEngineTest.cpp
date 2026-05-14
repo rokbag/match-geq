@@ -25,7 +25,7 @@ TEST(MatchingEngineTest, IdenticalSpectraProduceZeroCorrection)
     }
 }
 
-TEST(MatchingEngineTest, LouderReferenceThanTargetProducesPositiveCorrection)
+TEST(MatchingEngineTest, GlobalLevelDifferenceProducesZeroCorrection)
 {
     int numBins = 4096 / 2 + 1;
 
@@ -44,14 +44,10 @@ TEST(MatchingEngineTest, LouderReferenceThanTargetProducesPositiveCorrection)
     config.maxCorrectionDb = 12.0f;
     auto correction = engine.computeCorrection(ref, target, config);
 
-    // Most bands should have positive correction (boost to match louder ref)
-    int positiveCount = 0;
     for (int i = 0; i < 31; ++i)
     {
-        if (correction[i] > 0.0f)
-            ++positiveCount;
+        EXPECT_NEAR(correction[i], 0.0f, 0.01f) << "band " << i;
     }
-    EXPECT_GT(positiveCount, 20);
 }
 
 TEST(MatchingEngineTest, CorrectionRespectsSoftClip)

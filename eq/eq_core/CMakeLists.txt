@@ -4,6 +4,7 @@ target_sources(eq_core
     PRIVATE
         src/EqModel.cpp
         include/eq_core/BandParameters.hpp
+        include/eq_core/FreqEnvelope.hpp
         include/eq_core/FrequencyTable.hpp
         include/eq_core/IEqModel.hpp
         include/eq_core/IMatchingStatus.hpp

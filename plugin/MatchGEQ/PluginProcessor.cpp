@@ -2,6 +2,7 @@
 
 #include "PluginEditorWrapper.hpp"
 #include "eq_core/BandParameters.hpp"
+#include "eq_core/FreqEnvelope.hpp"
 #include "eq_core/FrequencyTable.hpp"
 
 void PluginProcessor::MatchingStatus::setState(State s)
@@ -29,13 +30,15 @@ PluginProcessor::PluginProcessor()
     {
         std::array<float, eq_core::kNumBands> effectiveGains;
         const float strength = eqModel_.getStrength();
+        const auto env = eq_core::computeFreqEnvelope(eqModel_.getFreqLow(), eqModel_.getFreqHigh());
         for (int i = 0; i < eq_core::kNumBands; ++i)
-            effectiveGains[i] = eqModel_.getBandGain(i) * strength;
+            effectiveGains[i] = eqModel_.getBandGain(i) * strength * env[i];
         fftEq_.setGains(effectiveGains);
     };
     eqModel_.registerBandChangedCallback([updateFftGains](int, float) { updateFftGains(); });
     eqModel_.registerAllBandsChangedCallback([updateFftGains](std::span<const float>) { updateFftGains(); });
     eqModel_.registerStrengthChangedCallback([updateFftGains](float) { updateFftGains(); });
+    eqModel_.registerFreqRangeChangedCallback([updateFftGains](float, float) { updateFftGains(); });
 }
 
 PluginProcessor::~PluginProcessor() = default;
@@ -50,8 +53,9 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     // Push current model state into FftEq
     std::array<float, eq_core::kNumBands> effectiveGains;
     const float strength = eqModel_.getStrength();
+    const auto env = eq_core::computeFreqEnvelope(eqModel_.getFreqLow(), eqModel_.getFreqHigh());
     for (int i = 0; i < eq_core::kNumBands; ++i)
-        effectiveGains[i] = eqModel_.getBandGain(i) * strength;
+        effectiveGains[i] = eqModel_.getBandGain(i) * strength * env[i];
     fftEq_.setGains(effectiveGains);
 }
 
@@ -112,6 +116,8 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     for (int i = 0; i < eq_core::kNumBands; ++i)
         xml->setAttribute("band" + juce::String(i), eqModel_.getBandGain(i));
     xml->setAttribute("strength", eqModel_.getStrength());
+    xml->setAttribute("freqLowBand", eqModel_.getFreqLow());
+    xml->setAttribute("freqHighBand", eqModel_.getFreqHigh());
     xml->setAttribute("bypass", eqModel_.isBypassed());
     xml->setAttribute("outputGain", outputGainParam_->get());
     copyXmlToBinary(*xml, destData);
@@ -127,6 +133,8 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
         eqModel_.setBandGain(i, static_cast<float>(xml->getDoubleAttribute("band" + juce::String(i), 0.0)));
     }
     eqModel_.setStrength(static_cast<float>(xml->getDoubleAttribute("strength", 1.0)));
+    eqModel_.setFreqLow(static_cast<float>(xml->getDoubleAttribute("freqLowBand", 0.0)));
+    eqModel_.setFreqHigh(static_cast<float>(xml->getDoubleAttribute("freqHighBand", 30.0)));
     eqModel_.setBypassed(xml->getBoolAttribute("bypass", false));
     *outputGainParam_ = static_cast<float>(xml->getDoubleAttribute("outputGain", 0.0));
 }

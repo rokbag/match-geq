@@ -10,6 +10,8 @@ target_sources(gui
         src/widgets/BandSlider.cpp
         src/widgets/EqCurveDisplay.hpp
         src/widgets/EqCurveDisplay.cpp
+        src/widgets/FreqRangeSlider.hpp
+        src/widgets/FreqRangeSlider.cpp
         src/widgets/FrequencyLabels.hpp
         src/widgets/FrequencyLabels.cpp
         src/widgets/DbValueStrip.hpp

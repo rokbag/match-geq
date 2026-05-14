@@ -23,6 +23,11 @@ class EqModel : public IEqModel
     void setStrength(float strength) override;
     float getStrength() const override;
 
+    void setFreqLow(float band) override;
+    float getFreqLow() const override;
+    void setFreqHigh(float band) override;
+    float getFreqHigh() const override;
+
     void setBypassed(bool bypassed) override;
     bool isBypassed() const override;
 
@@ -32,16 +37,20 @@ class EqModel : public IEqModel
     SubscriberId registerAllBandsChangedCallback(AllBandsCallback cb) override;
     SubscriberId registerStrengthChangedCallback(StrengthCallback cb) override;
     SubscriberId registerBypassChangedCallback(BypassCallback cb) override;
+    SubscriberId registerFreqRangeChangedCallback(FreqRangeCallback cb) override;
 
   private:
     std::array<float, kNumBands> gains_{};
     float strength_ = 1.0f;
+    float freqLowBand_ = 0.0f;
+    float freqHighBand_ = static_cast<float>(kNumBands - 1);
     bool bypassed_ = false;
 
     std::vector<std::pair<SubscriberId, BandCallback>> bandCallbacks_;
     std::vector<std::pair<SubscriberId, AllBandsCallback>> allBandsCallbacks_;
     std::vector<std::pair<SubscriberId, StrengthCallback>> strengthCallbacks_;
     std::vector<std::pair<SubscriberId, BypassCallback>> bypassCallbacks_;
+    std::vector<std::pair<SubscriberId, FreqRangeCallback>> freqRangeCallbacks_;
     SubscriberId nextId_ = 0;
 };
 

@@ -1,4 +1,5 @@
 #include "eq_core/EqModel.hpp"
+#include "eq_core/FreqEnvelope.hpp"
 
 #include <gtest/gtest.h>
 
@@ -35,13 +36,13 @@ TEST_F(EqModelTest, GainIsClampedToRange)
     EXPECT_FLOAT_EQ(model.getBandGain(0), kMinGainDb);
 }
 
-TEST_F(EqModelTest, GainIsQuantizedToHalfDb)
+TEST_F(EqModelTest, GainIsQuantizedToTenthDb)
 {
     model.setBandGain(0, 3.3f);
-    EXPECT_FLOAT_EQ(model.getBandGain(0), 3.5f);
+    EXPECT_FLOAT_EQ(model.getBandGain(0), 3.3f);
 
     model.setBandGain(0, 3.2f);
-    EXPECT_FLOAT_EQ(model.getBandGain(0), 3.0f);
+    EXPECT_FLOAT_EQ(model.getBandGain(0), 3.2f);
 }
 
 TEST_F(EqModelTest, InvalidBandIndexIsIgnored)
@@ -173,4 +174,24 @@ TEST_F(EqModelTest, NoBypassCallbackWhenUnchanged)
 
     model.setBypassed(false); // already false
     EXPECT_EQ(count, 0);
+}
+
+TEST(FreqEnvelopeTest, FadesToZeroOverFourBandsOutsideSelectedRange)
+{
+    const auto env = computeFreqEnvelope(10.0f, 20.0f);
+
+    EXPECT_FLOAT_EQ(env[10], 1.0f);
+    EXPECT_FLOAT_EQ(env[9], 0.75f);
+    EXPECT_FLOAT_EQ(env[6], 0.0f);
+    EXPECT_FLOAT_EQ(env[20], 1.0f);
+    EXPECT_FLOAT_EQ(env[21], 0.75f);
+    EXPECT_FLOAT_EQ(env[24], 0.0f);
+}
+
+TEST(FreqEnvelopeTest, FullRangeKeepsAllBandsAtFullWeight)
+{
+    const auto env = computeFreqEnvelope(0.0f, static_cast<float>(kNumBands - 1));
+
+    for (float value : env)
+        EXPECT_FLOAT_EQ(value, 1.0f);
 }

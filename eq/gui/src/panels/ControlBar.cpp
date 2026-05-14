@@ -22,12 +22,12 @@ ControlBar::ControlBar(eq_core::IEqModel& model) : model_(model)
     resetButton_.setTooltip("Reset all bands to 0 dB");
     addAndMakeVisible(resetButton_);
 
-    rangeButton_.setButtonText(juce::String(juce::CharPointer_UTF8("\u00b16 dB")));
+    rangeButton_.setButtonText("6 dB");
     rangeButton_.onClick = [this]()
     {
         if (onRangeToggled) onRangeToggled();
     };
-    rangeButton_.setTooltip(juce::String(juce::CharPointer_UTF8("Toggle \u00b16 / \u00b112 dB range")));
+    rangeButton_.setTooltip("Toggle 6 / 12 dB range");
     addAndMakeVisible(rangeButton_);
 
     titleLabel_.setFont(juce::FontOptions(16.0f, juce::Font::bold));

@@ -26,6 +26,13 @@ void EqCurveDisplay::updateStrength(float strength)
     repaint();
 }
 
+void EqCurveDisplay::updateFreqRange(float lowBand, float highBand)
+{
+    freqLowBand_ = lowBand;
+    freqHighBand_ = highBand;
+    repaint();
+}
+
 void EqCurveDisplay::updateSuggestedGains(std::span<const float> gains)
 {
     for (int i = 0; i < eq_core::kNumBands && i < static_cast<int>(gains.size()); ++i)
@@ -262,39 +269,51 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     }
 
     // Column-based x positions (aligned with sliders)
-    auto collectPoints = [&](const std::array<float, eq_core::kNumBands>& gainArr, float scale)
+    auto collectPoints = [&](const std::array<float, eq_core::kNumBands>& gainArr,
+                             const std::array<float, eq_core::kNumBands>& perBandScale)
     {
         std::vector<juce::Point<float>> pts;
         pts.reserve(eq_core::kNumBands);
         for (int i = 0; i < eq_core::kNumBands; ++i)
         {
             float x = bandX(i);
-            float y = centerY - (gainArr[i] * scale / displayRange_) * halfH;
+            float y = centerY - (gainArr[i] * perBandScale[i] / displayRange_) * halfH;
             pts.push_back({x, y});
         }
         return pts;
     };
 
-    auto makePath = [&](float scale) -> juce::Path { return catmullRomPath(collectPoints(gains_, scale)); };
+    // Per-band scale: globalStrength * frequency envelope
+    const auto freqEnv = eq_core::computeFreqEnvelope(freqLowBand_, freqHighBand_);
+    std::array<float, eq_core::kNumBands> perBandScale;
+    std::array<float, eq_core::kNumBands> allOnes;
+    allOnes.fill(1.0f);
+    for (int i = 0; i < eq_core::kNumBands; ++i)
+        perBandScale[i] = strength_ * freqEnv[i];
+
+    auto makePath = [&](const std::array<float, eq_core::kNumBands>& scale) -> juce::Path
+    { return catmullRomPath(collectPoints(gains_, scale)); };
 
     // --- Suggested gains curve (orange) ---
     if (hasSuggested_)
     {
-        auto suggested = catmullRomPath(collectPoints(suggestedGains_, 1.0f));
+        auto suggested = catmullRomPath(collectPoints(suggestedGains_, allOnes));
         g.setColour(colors::kCurveSuggested.withAlpha(0.7f));
         g.strokePath(suggested, juce::PathStrokeType(1.5f));
     }
 
-    // --- Background curve (dim, full gain before strength) ---
-    if (strength_ < 0.99f)
+    // --- Background curve (dim, full unscaled gains) ---
+    const bool showBg = std::any_of(
+        perBandScale.begin(), perBandScale.end(), [](float v) { return v < 0.99f; });
+    if (showBg)
     {
         g.setColour(colors::kCurveActive.withAlpha(0.15f));
-        g.strokePath(makePath(1.0f), juce::PathStrokeType(1.5f));
+        g.strokePath(makePath(allOnes), juce::PathStrokeType(1.5f));
     }
 
     // --- Foreground curve (active, applied gains) ---
     g.setColour(colors::kCurveActive);
-    g.strokePath(makePath(strength_), juce::PathStrokeType(2.0f));
+    g.strokePath(makePath(perBandScale), juce::PathStrokeType(2.0f));
 
     // --- Curve legend (top-right corner) ---
     struct LegendEntry

@@ -67,6 +67,36 @@ float EqModel::getStrength() const
     return strength_;
 }
 
+void EqModel::setFreqLow(float band)
+{
+    float clamped = std::clamp(band, 0.0f, static_cast<float>(kNumBands - 1));
+    if (freqLowBand_ == clamped)
+        return;
+    freqLowBand_ = clamped;
+    for (const auto& [id, cb] : freqRangeCallbacks_)
+        cb(freqLowBand_, freqHighBand_);
+}
+
+float EqModel::getFreqLow() const
+{
+    return freqLowBand_;
+}
+
+void EqModel::setFreqHigh(float band)
+{
+    float clamped = std::clamp(band, 0.0f, static_cast<float>(kNumBands - 1));
+    if (freqHighBand_ == clamped)
+        return;
+    freqHighBand_ = clamped;
+    for (const auto& [id, cb] : freqRangeCallbacks_)
+        cb(freqLowBand_, freqHighBand_);
+}
+
+float EqModel::getFreqHigh() const
+{
+    return freqHighBand_;
+}
+
 void EqModel::setBypassed(bool bypassed)
 {
     if (bypassed_ == bypassed)
@@ -119,6 +149,13 @@ IEqModel::SubscriberId EqModel::registerBypassChangedCallback(BypassCallback cb)
 {
     auto id = nextId_++;
     bypassCallbacks_.emplace_back(id, std::move(cb));
+    return id;
+}
+
+IEqModel::SubscriberId EqModel::registerFreqRangeChangedCallback(FreqRangeCallback cb)
+{
+    auto id = nextId_++;
+    freqRangeCallbacks_.emplace_back(id, std::move(cb));
     return id;
 }
 

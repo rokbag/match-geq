@@ -18,6 +18,7 @@ class MatchDrawer;
 class EqPanel;
 class EqCurveDisplay;
 class FrequencyLabels;
+class FreqRangeSlider;
 class MatchGEQLookAndFeel;
 
 class MatchGEQEditor : public juce::Component
@@ -49,6 +50,7 @@ private:
     std::unique_ptr<ControlBar> controlBar_;
     std::unique_ptr<EqCurveDisplay> curveDisplay_;
     std::unique_ptr<FrequencyLabels> freqLabels_;
+    std::unique_ptr<FreqRangeSlider> freqRangeSlider_;
     std::unique_ptr<EqPanel> eqPanel_;
     std::unique_ptr<MatchDrawer> matchDrawer_;
     juce::Slider strengthSlider_;

@@ -9,7 +9,7 @@ namespace gui
 void FrequencyLabels::paint(juce::Graphics& g)
 {
     auto bounds = getLocalBounds();
-    g.setFont(juce::FontOptions(9.0f));
+    g.setFont(juce::FontOptions(12.0f));
     g.setColour(colors::kTextSecondary);
 
     int numBands = static_cast<int>(eq_core::kIsoFrequencies.size());

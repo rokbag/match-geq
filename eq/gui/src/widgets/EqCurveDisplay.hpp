@@ -2,6 +2,7 @@
 
 #include "eq_core/BandParameters.hpp"
 #include "eq_core/IRealtimeSpectrum.hpp"
+#include "eq_core/FreqEnvelope.hpp"
 
 #include <array>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -15,6 +16,7 @@ class EqCurveDisplay : public juce::Component, private juce::Timer
 public:
     void updateGains(std::span<const float> gains);
     void updateStrength(float strength);
+    void updateFreqRange(float lowBand, float highBand);
     void updateSuggestedGains(std::span<const float> gains);
     void clearSuggestedGains();
     void updateRefBands(std::span<const float> bands);
@@ -38,6 +40,8 @@ private:
     bool hasSuggested_ = false;
     bool hasRef_ = false;
     float strength_ = 1.0f;
+    float freqLowBand_ = 0.0f;
+    float freqHighBand_ = static_cast<float>(eq_core::kNumBands - 1);
     float displayRange_ = 6.0f;
     bool tiltEnabled_ = true;
     eq_core::IRealtimeSpectrum* spectrum_ = nullptr;

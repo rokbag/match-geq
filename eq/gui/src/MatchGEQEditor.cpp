@@ -6,6 +6,7 @@
 #include "theme/Colors.hpp"
 #include "theme/MatchGEQLookAndFeel.hpp"
 #include "widgets/EqCurveDisplay.hpp"
+#include "widgets/FreqRangeSlider.hpp"
 #include "widgets/FrequencyLabels.hpp"
 
 #include "eq_core/FrequencyTable.hpp"
@@ -28,11 +29,13 @@ MatchGEQEditor::MatchGEQEditor(
     curveDisplay_ = std::make_unique<EqCurveDisplay>();
     curveDisplay_->setRealtimeSpectrum(spectrum);
     freqLabels_ = std::make_unique<FrequencyLabels>();
+    freqRangeSlider_ = std::make_unique<FreqRangeSlider>();
     eqPanel_ = std::make_unique<EqPanel>(model);
     matchDrawer_ = std::make_unique<MatchDrawer>(model, status, controller);
 
     addAndMakeVisible(*controlBar_);
     addAndMakeVisible(*curveDisplay_);
+    addAndMakeVisible(*freqRangeSlider_);
     addAndMakeVisible(*freqLabels_);
     addAndMakeVisible(*eqPanel_);
     addChildComponent(*matchDrawer_); // hidden initially
@@ -49,6 +52,9 @@ MatchGEQEditor::MatchGEQEditor(
     strengthSlider_.onValueChange = [this]()
     { model_.setStrength(static_cast<float>(strengthSlider_.getValue()) / 100.0f); };
     addAndMakeVisible(strengthSlider_);
+
+    freqRangeSlider_->onLowChanged = [this](float band) { model_.setFreqLow(band); };
+    freqRangeSlider_->onHighChanged = [this](float band) { model_.setFreqHigh(band); };
 
     // Output gain slider (vertical, -12..+12 dB)
     outputGainSlider_.setSliderStyle(juce::Slider::LinearVertical);
@@ -76,9 +82,7 @@ MatchGEQEditor::MatchGEQEditor(
         eqPanel_->setRange(newMax);
         curveDisplay_->setDisplayRange(newMax);
         controller_.setMaxCorrectionDb(newMax);
-        controlBar_->setRangeText(
-            newMax == 6.0f ? juce::String(juce::CharPointer_UTF8("\u00b16 dB"))
-                           : juce::String(juce::CharPointer_UTF8("\u00b112 dB")));
+        controlBar_->setRangeText(newMax == 6.0f ? "6 dB" : "12 dB");
     };
 
     matchDrawer_->onIrSizeChanged = [this](int size)
@@ -127,6 +131,18 @@ MatchGEQEditor::MatchGEQEditor(
                 });
         });
 
+    model_.registerFreqRangeChangedCallback(
+        [safeThis](float low, float high)
+        {
+            juce::MessageManager::callAsync(
+                [safeThis, low, high]()
+                {
+                    if (safeThis == nullptr) return;
+                    safeThis->freqRangeSlider_->setValues(low, high);
+                    safeThis->curveDisplay_->updateFreqRange(low, high);
+                });
+        });
+
     status_.onStatusChanged(
         [safeThis](eq_core::IMatchingStatus::State state)
         {
@@ -154,7 +170,9 @@ MatchGEQEditor::MatchGEQEditor(
     controller_.setMaxCorrectionDb(eqPanel_->getMaxDb());
     curveDisplay_->updateGains(initGains);
     curveDisplay_->updateStrength(model_.getStrength());
+    curveDisplay_->updateFreqRange(model_.getFreqLow(), model_.getFreqHigh());
     strengthSlider_.setValue(static_cast<double>(model_.getStrength()) * 100.0, juce::dontSendNotification);
+    freqRangeSlider_->setValues(model_.getFreqLow(), model_.getFreqHigh());
     if (status_.hasRefSpectrum()) curveDisplay_->updateRefBands(status_.getRefSpectrumBands());
 
     setSize(1170, 586);
@@ -176,6 +194,7 @@ void MatchGEQEditor::paint(juce::Graphics& g)
 
     constexpr int kControlBarH = 36;
     constexpr int kCurveH = 220;
+    constexpr int kFreqRangeH = 20;
     constexpr int kFreqLabelsH = 16;
     constexpr int kRightColW = 41;
 
@@ -197,13 +216,14 @@ void MatchGEQEditor::paint(juce::Graphics& g)
     g.setColour(juce::Colour(0x26FFFFFF));
     g.drawHorizontalLine(kControlBarH, 0.0f, w);
     g.drawHorizontalLine(kControlBarH + kCurveH, 0.0f, w);
-    g.drawHorizontalLine(kControlBarH + kCurveH + kFreqLabelsH, 0.0f, w);
+    g.drawHorizontalLine(kControlBarH + kCurveH + kFreqRangeH + kFreqLabelsH, 0.0f, w);
 }
 
 void MatchGEQEditor::resized()
 {
     constexpr int kControlBarH = 36;
     constexpr int kCurveH = 220;
+    constexpr int kFreqRangeH = 20;
     constexpr int kFreqLabelsH = 16;
     constexpr int kScaleW = 24;
     constexpr int kRightColW = 41;
@@ -217,6 +237,7 @@ void MatchGEQEditor::resized()
 
     auto rightCol = bounds.removeFromRight(kRightColW);
     strengthSlider_.setBounds(rightCol.removeFromTop(kCurveH));
+    rightCol.removeFromTop(kFreqRangeH);
     rightCol.removeFromTop(kFreqLabelsH);
     outputGainSlider_.setBounds(rightCol);
 
@@ -224,21 +245,25 @@ void MatchGEQEditor::resized()
 
     curveDisplay_->setBounds(bounds.removeFromTop(kCurveH));
 
+    auto freqRangeRow = bounds.removeFromTop(kFreqRangeH);
+    freqRangeSlider_->setBounds(freqRangeRow.withTrimmedLeft(kScaleW).withTrimmedRight(kScaleW));
+
     auto freqRow = bounds.removeFromTop(kFreqLabelsH);
     freqLabels_->setBounds(freqRow.withTrimmedLeft(kScaleW).withTrimmedRight(kScaleW));
 
     eqPanel_->setBounds(bounds);
 
-    if (drawerVisible_) matchDrawer_->setBounds(0, kControlBarH, kPanelW, kCurveH + kFreqLabelsH);
+    if (drawerVisible_) matchDrawer_->setBounds(0, kControlBarH, kPanelW, kCurveH + kFreqRangeH + kFreqLabelsH);
 }
 
 void MatchGEQEditor::openDrawer()
 {
     constexpr int kControlBarH = 36;
     constexpr int kCurveH = 220;
+    constexpr int kFreqRangeH = 20;
     constexpr int kFreqLabelsH = 16;
     constexpr int kPanelW = 240;
-    constexpr int kPanelH = kCurveH + kFreqLabelsH;
+    constexpr int kPanelH = kCurveH + kFreqRangeH + kFreqLabelsH;
 
     drawerVisible_ = true;
     matchDrawer_->setVisible(true);
@@ -256,9 +281,10 @@ void MatchGEQEditor::closeDrawer()
 {
     constexpr int kControlBarH = 36;
     constexpr int kCurveH = 220;
+    constexpr int kFreqRangeH = 20;
     constexpr int kFreqLabelsH = 16;
     constexpr int kPanelW = 240;
-    constexpr int kPanelH = kCurveH + kFreqLabelsH;
+    constexpr int kPanelH = kCurveH + kFreqRangeH + kFreqLabelsH;
 
     juce::Rectangle<int> endPos(-kPanelW, kControlBarH, kPanelW, kPanelH);
 

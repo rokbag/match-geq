@@ -13,6 +13,7 @@ class IEqModel
     using AllBandsCallback = std::function<void(std::span<const float> gains)>;
     using StrengthCallback = std::function<void(float strength)>;
     using BypassCallback = std::function<void(bool bypassed)>;
+    using FreqRangeCallback = std::function<void(float lowBand, float highBand)>;
 
     using SubscriberId = int;
     static constexpr SubscriberId NoSubscriber = -1;
@@ -28,6 +29,11 @@ class IEqModel
     virtual void setStrength(float strength) = 0;
     virtual float getStrength() const = 0;
 
+    virtual void setFreqLow(float band) = 0;
+    virtual float getFreqLow() const = 0;
+    virtual void setFreqHigh(float band) = 0;
+    virtual float getFreqHigh() const = 0;
+
     virtual void setBypassed(bool bypassed) = 0;
     virtual bool isBypassed() const = 0;
 
@@ -37,6 +43,7 @@ class IEqModel
     virtual SubscriberId registerAllBandsChangedCallback(AllBandsCallback cb) = 0;
     virtual SubscriberId registerStrengthChangedCallback(StrengthCallback cb) = 0;
     virtual SubscriberId registerBypassChangedCallback(BypassCallback cb) = 0;
+    virtual SubscriberId registerFreqRangeChangedCallback(FreqRangeCallback cb) = 0;
 };
 
 } // namespace eq_core
