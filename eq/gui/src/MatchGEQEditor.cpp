@@ -214,7 +214,6 @@ void MatchGEQEditor::paint(juce::Graphics& g)
 
     float w = static_cast<float>(getWidth());
     g.setColour(juce::Colour(0x26FFFFFF));
-    g.drawHorizontalLine(kControlBarH, 0.0f, w);
     g.drawHorizontalLine(kControlBarH + kCurveH, 0.0f, w);
     g.drawHorizontalLine(kControlBarH + kCurveH + kFreqRangeH + kFreqLabelsH, 0.0f, w);
 }
