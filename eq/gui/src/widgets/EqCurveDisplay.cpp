@@ -90,8 +90,8 @@ void EqCurveDisplay::timerCallback()
 
 void EqCurveDisplay::paint(juce::Graphics& g)
 {
-    constexpr int kScaleW = 24;
-    constexpr int kFreqLabelH = 12;
+    constexpr int kScaleW = 30;
+    constexpr int kFreqLabelH = 14;
 
     auto bounds = getLocalBounds().toFloat();
     auto plotRect = bounds.withTrimmedLeft(kScaleW).withTrimmedRight(kScaleW);
@@ -120,31 +120,31 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     // --- Vertical grid lines at band positions ---
     for (int i = 0; i < eq_core::kNumBands; ++i)
     {
-        g.setColour(isMajorFreq(i) ? juce::Colours::white.withAlpha(0.18f) : colors::kGridMajor);
+        g.setColour(isMajorFreq(i) ? juce::Colours::white.withAlpha(0.12f) : colors::kGridMajor);
         g.drawVerticalLine(static_cast<int>(bandX(i)), bounds.getY(), bounds.getBottom());
     }
 
     // --- Horizontal dB grid lines + dB labels ---
     float step = (displayRange_ >= 10.0f) ? 3.0f : 2.0f;
-    g.setFont(juce::FontOptions(8.0f));
+    g.setFont(juce::FontOptions(10.0f));
 
     for (float db = -displayRange_; db <= displayRange_ + 0.01f; db += step)
     {
         float y = centerY - (db / displayRange_) * halfH;
         bool isZero = (std::abs(db) < 0.01f);
 
-        g.setColour(isZero ? juce::Colours::white.withAlpha(0.30f) : colors::kGridMajor);
+        g.setColour(isZero ? juce::Colours::white.withAlpha(0.24f) : colors::kGridMajor);
         g.drawHorizontalLine(static_cast<int>(y), plotRect.getX(), plotRect.getRight());
 
         juce::String label = isZero ? "0" : (db > 0 ? "+" : "") + juce::String(static_cast<int>(db));
         g.setColour(colors::kTextSecondary);
-        g.drawText(label, 0, static_cast<int>(y) - 6, kScaleW - 2, 12, juce::Justification::centredRight, false);
+        g.drawText(label, 0, static_cast<int>(y) - 7, kScaleW - 3, 14, juce::Justification::centredRight, false);
         g.drawText(
             label,
             static_cast<int>(bounds.getRight()) - kScaleW + 2,
-            static_cast<int>(y) - 6,
-            kScaleW - 2,
-            12,
+            static_cast<int>(y) - 7,
+            kScaleW - 3,
+            14,
             juce::Justification::centredLeft,
             false);
     }
@@ -153,7 +153,7 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     auto drawFreqLabel = [&](int bandIdx, const juce::String& label)
     {
         float x = bandX(bandIdx);
-        g.setColour(colors::kTextSecondary.withAlpha(0.6f));
+        g.setColour(colors::kTextSecondary.withAlpha(0.78f));
         g.drawText(
             label,
             static_cast<int>(x) - 18,
@@ -164,7 +164,7 @@ void EqCurveDisplay::paint(juce::Graphics& g)
             false);
     };
 
-    g.setFont(juce::FontOptions(8.0f));
+    g.setFont(juce::FontOptions(10.0f));
     drawFreqLabel(0, "20");
     drawFreqLabel(7, "100");
     drawFreqLabel(17, "1k");
@@ -313,7 +313,7 @@ void EqCurveDisplay::paint(juce::Graphics& g)
 
     // --- Foreground curve (active, applied gains) ---
     g.setColour(colors::kCurveActive);
-    g.strokePath(makePath(perBandScale), juce::PathStrokeType(2.0f));
+    g.strokePath(makePath(perBandScale), juce::PathStrokeType(2.25f));
 
     // --- Curve legend (top-right corner) ---
     struct LegendEntry
@@ -329,8 +329,8 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         {colors::kRefSpectrum, true, "Reference", hasRef_},
     };
 
-    constexpr float kLegW = 82.0f;
-    constexpr float kEntryH = 14.0f;
+    constexpr float kLegW = 96.0f;
+    constexpr float kEntryH = 16.0f;
     constexpr float kPadX = 6.0f;
     constexpr float kPadY = 5.0f;
     constexpr float kLineLen = 12.0f;
@@ -350,7 +350,7 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         g.setColour(colors::kGridMajor);
         g.drawRoundedRectangle(legBounds, 3.0f, 0.75f);
 
-        g.setFont(juce::FontOptions(8.0f));
+        g.setFont(juce::FontOptions(10.0f));
         float ey = legBounds.getY() + kPadY;
         for (auto& e : entries)
         {

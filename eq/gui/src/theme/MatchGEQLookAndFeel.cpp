@@ -61,8 +61,8 @@ void MatchGEQLookAndFeel::drawLinearSlider(
         auto centerY = (trackTop + trackBottom) * 0.5f;
 
         // Track groove
-        constexpr float trackWidth = 3.0f;
-        g.setColour(colors::kSliderGroove);
+        constexpr float trackWidth = 2.0f;
+        g.setColour(slider.getMinimum() < 0.0 ? colors::kSliderGroove.withAlpha(0.38f) : colors::kSliderGroove);
         g.fillRoundedRectangle(trackX - trackWidth * 0.5f, trackTop, trackWidth, trackBottom - trackTop, 1.5f);
 
         // Active fill: unipolar (min>=0) → bottom to thumb; bipolar → center to thumb
@@ -88,13 +88,13 @@ void MatchGEQLookAndFeel::drawLinearSlider(
         }
 
         // Thumb
-        constexpr float thumbW = 20.0f;
-        constexpr float thumbH = 10.0f;
+        constexpr float thumbW = 19.0f;
+        constexpr float thumbH = 8.0f;
         auto thumbRect = juce::Rectangle<float>(thumbW, thumbH).withCentre({trackX, sliderPos});
 
         // Drop shadow
-        g.setColour(juce::Colours::black.withAlpha(0.5f));
-        g.fillRoundedRectangle(thumbRect.translated(0, 1).expanded(0.5f), 2.0f);
+        g.setColour(juce::Colours::black.withAlpha(0.35f));
+        g.fillRoundedRectangle(thumbRect.translated(0, 1).expanded(0.25f), 2.0f);
 
         // Body gradient — brighter on hover/drag
         bool hovered = slider.isMouseOverOrDragging();
@@ -106,34 +106,9 @@ void MatchGEQLookAndFeel::drawLinearSlider(
         g.fillRoundedRectangle(thumbRect, 2.0f);
 
         // Border
-        g.setColour(colors::kSliderBorder);
+        g.setColour(colors::kSliderBorder.withAlpha(0.85f));
         g.drawRoundedRectangle(thumbRect, 2.0f, 1.0f);
 
-        // Top highlight
-        g.setColour(colors::kSliderHighlight);
-        g.drawHorizontalLine(static_cast<int>(thumbRect.getY() + 1), thumbRect.getX() + 2, thumbRect.getRight() - 2);
-
-        // Bottom shadow
-        g.setColour(colors::kSliderShadow);
-        g.drawHorizontalLine(
-            static_cast<int>(thumbRect.getBottom() - 1), thumbRect.getX() + 2, thumbRect.getRight() - 2);
-
-        // Groove texture — center line (prominent) + 2 flanking lines (subtle)
-        float grooveCenterY = thumbRect.getCentreY();
-        // Center line — brighter and slightly wider inner margin
-        g.setColour(juce::Colours::white.withAlpha(0.32f));
-        g.drawHorizontalLine(static_cast<int>(grooveCenterY), thumbRect.getX() + 3, thumbRect.getRight() - 3);
-        g.setColour(juce::Colours::black.withAlpha(0.25f));
-        g.drawHorizontalLine(static_cast<int>(grooveCenterY) + 1, thumbRect.getX() + 3, thumbRect.getRight() - 3);
-        // Flanking lines — dimmer
-        for (int i = -1; i <= 1; i += 2)
-        {
-            float gy = grooveCenterY + static_cast<float>(i) * 2.5f;
-            g.setColour(juce::Colours::white.withAlpha(0.10f));
-            g.drawHorizontalLine(static_cast<int>(gy), thumbRect.getX() + 5, thumbRect.getRight() - 5);
-            g.setColour(juce::Colours::black.withAlpha(0.15f));
-            g.drawHorizontalLine(static_cast<int>(gy) + 1, thumbRect.getX() + 5, thumbRect.getRight() - 5);
-        }
     }
     else if (style == juce::Slider::LinearHorizontal)
     {
@@ -180,19 +155,29 @@ void MatchGEQLookAndFeel::drawButtonBackground(
     bool isHighlighted,
     bool isDown)
 {
-    auto bounds = button.getLocalBounds().toFloat().reduced(1.5f);
+    auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
     auto baseColour = backgroundColour.withAlpha(1.0f);
+    const bool isMatchButton = button.getButtonText() == "Match";
+    if (isMatchButton)
+        baseColour = colors::kButtonBackground.brighter(0.04f);
 
     if (isDown)
-        baseColour = baseColour.brighter(0.15f);
-    else if (isHighlighted)
         baseColour = baseColour.brighter(0.08f);
+    else if (isHighlighted)
+        baseColour = baseColour.brighter(0.04f);
 
     g.setColour(baseColour);
-    g.fillRoundedRectangle(bounds, 4.0f);
+    g.fillRoundedRectangle(bounds, 5.0f);
 
-    g.setColour(colors::kSliderBorder);
-    g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
+    auto border = isMatchButton ? colors::kSliderActiveFill.withAlpha(0.58f) : colors::kSliderBorder.withAlpha(0.45f);
+    g.setColour(border);
+    g.drawRoundedRectangle(bounds, 5.0f, 1.0f);
+
+    if (isMatchButton)
+    {
+        g.setColour(colors::kSliderActiveFill.withAlpha(0.78f));
+        g.fillRoundedRectangle(bounds.withTrimmedRight(bounds.getWidth() - 3.0f), 2.5f);
+    }
 }
 
 void MatchGEQLookAndFeel::drawButtonText(
@@ -213,19 +198,20 @@ void MatchGEQLookAndFeel::drawToggleButton(
     bool isHighlighted,
     bool isDown)
 {
-    auto bounds = button.getLocalBounds().toFloat().reduced(2.0f);
+    auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
 
-    auto baseColour = button.getToggleState() ? colors::kBypassOn : colors::kButtonBackground;
+    auto baseColour = button.getToggleState() ? colors::kBypassOn.withAlpha(0.20f).overlaidWith(colors::kButtonBackground)
+                                              : colors::kButtonBackground;
     if (isDown)
-        baseColour = baseColour.brighter(0.1f);
+        baseColour = baseColour.brighter(0.08f);
     else if (isHighlighted)
-        baseColour = baseColour.brighter(0.05f);
+        baseColour = baseColour.brighter(0.04f);
 
     g.setColour(baseColour);
-    g.fillRoundedRectangle(bounds, 4.0f);
+    g.fillRoundedRectangle(bounds, 5.0f);
 
-    g.setColour(colors::kSliderBorder);
-    g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
+    g.setColour(button.getToggleState() ? colors::kBypassOn.withAlpha(0.70f) : colors::kSliderBorder.withAlpha(0.45f));
+    g.drawRoundedRectangle(bounds, 5.0f, 1.0f);
 
     g.setFont(juce::FontOptions(kButtonFontSize));
     g.setColour(button.getToggleState() ? juce::Colours::white : colors::kTextPrimary);
@@ -262,7 +248,7 @@ void MatchGEQLookAndFeel::drawComboBox(
 
 juce::Font MatchGEQLookAndFeel::getLabelFont(juce::Label&)
 {
-    return juce::Font(juce::FontOptions(11.0f));
+    return juce::Font(juce::FontOptions(12.0f));
 }
 
 } // namespace gui

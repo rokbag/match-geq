@@ -7,7 +7,7 @@ namespace gui
 
 ControlBar::ControlBar(eq_core::IEqModel& model) : model_(model)
 {
-    panelToggleButton_.setButtonText("MATCH");
+    panelToggleButton_.setButtonText("Match");
     panelToggleButton_.setTooltip("Open / close Match panel");
     panelToggleButton_.onClick = [this]()
     {
@@ -32,10 +32,10 @@ ControlBar::ControlBar(eq_core::IEqModel& model) : model_(model)
 
     titleLabel_.setFont(juce::FontOptions(16.0f, juce::Font::bold));
     titleLabel_.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(titleLabel_);
 
     bypassButton_.onClick = [this]() { model_.setBypassed(bypassButton_.getToggleState()); };
     bypassButton_.setTooltip("Bypass EQ");
+    bypassButton_.setToggleState(model_.isBypassed(), juce::dontSendNotification);
     addAndMakeVisible(bypassButton_);
 
     juce::Component::SafePointer<ControlBar> safeThis(this);
@@ -57,19 +57,25 @@ void ControlBar::paint(juce::Graphics& g)
         colors::kHeaderTop, 0.0f, 0.0f, colors::kHeaderBottom, 0.0f, static_cast<float>(getHeight()), false);
     g.setGradientFill(grad);
     g.fillRect(getLocalBounds());
+
+    g.setColour(juce::Colours::black.withAlpha(0.25f));
+    g.drawHorizontalLine(getHeight() - 1, 0.0f, static_cast<float>(getWidth()));
+
+    g.setColour(colors::kTextPrimary.withAlpha(0.92f));
+    g.setFont(juce::FontOptions(20.0f, juce::Font::bold));
+    g.drawText("MatchGEQ", getLocalBounds(), juce::Justification::centred, false);
 }
 
 void ControlBar::resized()
 {
-    auto bounds = getLocalBounds().reduced(4);
-    panelToggleButton_.setBounds(bounds.removeFromLeft(60));
-    bypassButton_.setBounds(bounds.removeFromRight(70));
-    bounds.removeFromRight(4);
-    rangeButton_.setBounds(bounds.removeFromRight(60));
-    bounds.removeFromRight(4);
-    resetButton_.setBounds(bounds.removeFromRight(60));
-    constexpr int kTitleW = 200;
-    titleLabel_.setBounds((getWidth() - kTitleW) / 2, bounds.getY(), kTitleW, bounds.getHeight());
+    auto bounds = getLocalBounds().reduced(8, 6);
+    panelToggleButton_.setBounds(bounds.removeFromLeft(82));
+
+    bypassButton_.setBounds(bounds.removeFromRight(74));
+    bounds.removeFromRight(6);
+    rangeButton_.setBounds(bounds.removeFromRight(62));
+    bounds.removeFromRight(6);
+    resetButton_.setBounds(bounds.removeFromRight(66));
 }
 
 void ControlBar::setRangeText(const juce::String& text)

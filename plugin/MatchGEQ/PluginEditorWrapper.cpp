@@ -10,6 +10,7 @@ PluginEditorWrapper::PluginEditorWrapper(PluginProcessor& processor)
 {
     editor_.onIrSizeChanged = [&processor](int size) { processor.setIrSize(size); };
     editor_.setInitialIrSize(processor.getIrSize());
+    editor_.setDisplayRange(processor.getMaxCorrectionDb());
     addAndMakeVisible(editor_);
     setSize(editor_.getWidth(), editor_.getHeight());
     setResizable(true, true);

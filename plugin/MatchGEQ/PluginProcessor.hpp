@@ -54,6 +54,7 @@ public:
 
     void setIrSize(int blockSize);
     int getIrSize() const { return irSize_; }
+    float getMaxCorrectionDb() const { return maxCorrectionDb_; }
 
     // Getters for editor
     eq_core::IEqModel& getEqModel();

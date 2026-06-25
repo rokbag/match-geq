@@ -52,10 +52,11 @@ void EqPanel::setRange(float maxDb)
     for (int i = 0; i < eq_core::kNumBands; ++i)
     {
         sliders_[i]->setRange(maxDb);
-        float clamped = std::clamp(sliders_[i]->getGain(), -maxDb, maxDb);
-        if (clamped != sliders_[i]->getGain())
+        const float modelGain = model_.getBandGain(i);
+        const float clamped = std::clamp(modelGain, -maxDb, maxDb);
+        sliders_[i]->setGain(clamped);
+        if (clamped != modelGain)
         {
-            sliders_[i]->setGain(clamped);
             model_.setBandGain(i, clamped, bandSubId_);
         }
     }
@@ -84,27 +85,27 @@ void EqPanel::paint(juce::Graphics& g)
 
     float step = (currentMaxDb_ >= 10.0f) ? 3.0f : 2.0f;
 
-    g.setFont(juce::FontOptions(9.0f));
+    g.setFont(juce::FontOptions(10.0f));
 
     for (float db = -currentMaxDb_; db <= currentMaxDb_ + 0.01f; db += step)
     {
         float y = sliders_[0]->getYForGain(db);
         bool isZero = (std::abs(db) < 0.01f);
 
-        g.setColour(isZero ? juce::Colours::white.withAlpha(0.25f) : colors::kGridMajor);
+        g.setColour(isZero ? juce::Colours::white.withAlpha(0.20f) : colors::kGridMajor);
         g.drawHorizontalLine(
             static_cast<int>(y), static_cast<float>(sliderArea_.getX()), static_cast<float>(sliderArea_.getRight()));
 
         juce::String label = isZero ? "0" : (db > 0 ? "+" : "") + juce::String(static_cast<int>(db));
         g.setColour(colors::kTextSecondary);
         g.drawText(
-            label, 0, static_cast<int>(y) - 6, kScaleLabelWidth - 2, 12, juce::Justification::centredRight, false);
+            label, 0, static_cast<int>(y) - 7, kScaleLabelWidth - 3, 14, juce::Justification::centredRight, false);
         g.drawText(
             label,
             getRight() - kScaleLabelWidth + 2,
-            static_cast<int>(y) - 6,
-            kScaleLabelWidth - 2,
-            12,
+            static_cast<int>(y) - 7,
+            kScaleLabelWidth - 3,
+            14,
             juce::Justification::centredLeft,
             false);
     }

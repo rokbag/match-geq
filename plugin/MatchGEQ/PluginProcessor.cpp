@@ -120,6 +120,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     xml->setAttribute("freqHighBand", eqModel_.getFreqHigh());
     xml->setAttribute("bypass", eqModel_.isBypassed());
     xml->setAttribute("outputGain", outputGainParam_->get());
+    xml->setAttribute("displayRangeDb", maxCorrectionDb_);
     copyXmlToBinary(*xml, destData);
 }
 
@@ -137,6 +138,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
     eqModel_.setFreqHigh(static_cast<float>(xml->getDoubleAttribute("freqHighBand", 30.0)));
     eqModel_.setBypassed(xml->getBoolAttribute("bypass", false));
     *outputGainParam_ = static_cast<float>(xml->getDoubleAttribute("outputGain", 0.0));
+    setMaxCorrectionDb(static_cast<float>(xml->getDoubleAttribute("displayRangeDb", 6.0)));
 }
 
 // --- IMatchingController ---

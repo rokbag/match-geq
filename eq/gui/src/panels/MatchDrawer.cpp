@@ -25,7 +25,7 @@ MatchDrawer::MatchDrawer(
 {
     // --- Reference panel ---
     refTitleLabel_.setText("REFERENCE FILES", juce::dontSendNotification);
-    refTitleLabel_.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+    refTitleLabel_.setFont(juce::FontOptions(11.0f, juce::Font::bold));
     refTitleLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
     addAndMakeVisible(refTitleLabel_);
 
@@ -35,7 +35,7 @@ MatchDrawer::MatchDrawer(
 
     // --- Capture panel ---
     capTitleLabel_.setText("CAPTURE", juce::dontSendNotification);
-    capTitleLabel_.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+    capTitleLabel_.setFont(juce::FontOptions(11.0f, juce::Font::bold));
     capTitleLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
     addAndMakeVisible(capTitleLabel_);
 
@@ -43,7 +43,7 @@ MatchDrawer::MatchDrawer(
     learnButton_.setTooltip("Start / stop capturing audio for analysis");
     addAndMakeVisible(learnButton_);
 
-    statusLabel_.setFont(juce::FontOptions(9.5f));
+    statusLabel_.setFont(juce::FontOptions(11.0f));
     statusLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
     addAndMakeVisible(statusLabel_);
 
@@ -60,7 +60,7 @@ MatchDrawer::MatchDrawer(
 
     // --- IR size ---
     irSizeLabel_.setText("IR:", juce::dontSendNotification);
-    irSizeLabel_.setFont(juce::FontOptions(9.5f));
+    irSizeLabel_.setFont(juce::FontOptions(11.0f));
     irSizeLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
     addAndMakeVisible(irSizeLabel_);
 
@@ -130,7 +130,7 @@ void MatchDrawer::rebuildRefFileRows()
 
         row.label = std::make_unique<juce::Label>();
         row.label->setText(truncateName(refFileNames_[i], 28), juce::dontSendNotification);
-        row.label->setFont(juce::FontOptions(8.5f));
+        row.label->setFont(juce::FontOptions(10.0f));
         row.label->setColour(juce::Label::textColourId, colors::kTextPrimary);
         row.label->setJustificationType(juce::Justification::centredLeft);
         addAndMakeVisible(*row.label);
@@ -247,7 +247,7 @@ void MatchDrawer::paintDropZone(juce::Graphics& g)
     g.drawDashedLine({inner.getX(), inner.getBottom(), inner.getX(), inner.getY()}, dash, 2, 1.0f);
 
     g.setColour(colors::kTextSecondary.withAlpha(0.5f));
-    g.setFont(juce::FontOptions(9.5f));
+    g.setFont(juce::FontOptions(11.0f));
     g.drawText("Drop audio files here", dropZoneBounds_, juce::Justification::centred);
 }
 

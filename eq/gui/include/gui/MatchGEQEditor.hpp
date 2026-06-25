@@ -38,6 +38,7 @@ public:
     std::function<void(int irSize)> onIrSizeChanged;
 
     void setInitialIrSize(int size);
+    void setDisplayRange(float maxDb);
 
 private:
     void openDrawer();
