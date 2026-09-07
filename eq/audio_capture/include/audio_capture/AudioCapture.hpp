@@ -27,7 +27,8 @@ class AudioCapture
     std::vector<float> buffer_;
     std::atomic<int> writePosition_{0};
     std::atomic<bool> capturing_{false};
-    double sampleRate_ = 0.0;
+    std::atomic<int> activeWriters_{0};
+    std::atomic<double> sampleRate_{0.0};
     int maxSamples_ = 0;
 };
 

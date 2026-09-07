@@ -76,20 +76,38 @@ void FftEq::reset()
 
 void FftEq::setGains(std::span<const float, eq_core::kNumBands> gainsDb)
 {
+    auto sequence = pendingGainsSequence_.load(std::memory_order_relaxed);
+    for (;;)
+    {
+        while ((sequence & 1U) != 0U)
+            sequence = pendingGainsSequence_.load(std::memory_order_relaxed);
+
+        if (pendingGainsSequence_.compare_exchange_weak(
+                sequence, sequence + 1, std::memory_order_acquire, std::memory_order_relaxed))
+            break;
+    }
+
     for (int i = 0; i < eq_core::kNumBands; ++i)
         pendingGains_[i].store(gainsDb[i], std::memory_order_relaxed);
-    gainsDirty_.store(true, std::memory_order_release);
+    pendingGainsSequence_.store(sequence + 2, std::memory_order_release);
 }
 
-void FftEq::rebuildFilter()
+bool FftEq::rebuildFilter()
 {
-    const float binWidth = static_cast<float>(sampleRate_) / static_cast<float>(fftSize());
-    const auto& isoFreqs = eq_core::kIsoFrequencies;
+    const auto sequenceBefore = pendingGainsSequence_.load(std::memory_order_acquire);
+    if ((sequenceBefore & 1U) != 0U)
+        return false;
 
     std::array<float, eq_core::kNumBands> gains;
     for (int i = 0; i < eq_core::kNumBands; ++i)
         gains[i] = pendingGains_[i].load(std::memory_order_relaxed);
-    gainsDirty_.store(false, std::memory_order_relaxed);
+
+    const auto sequenceAfter = pendingGainsSequence_.load(std::memory_order_acquire);
+    if (sequenceBefore != sequenceAfter)
+        return false;
+
+    const float binWidth = static_cast<float>(sampleRate_) / static_cast<float>(fftSize());
+    const auto& isoFreqs = eq_core::kIsoFrequencies;
 
     const int nb = numBins();
     for (int k = 0; k < nb; ++k)
@@ -164,12 +182,16 @@ void FftEq::rebuildFilter()
         H_re_[k] = mag * std::cos(phase);
         H_im_[k] = mag * std::sin(phase);
     }
+
+    appliedGainsSequence_ = sequenceAfter;
+    return true;
 }
 
 void FftEq::processInternalBlock(int channel)
 {
     // Pick up gain changes at OLA block boundary (channel 0 only — both channels share H_)
-    if (channel == 0 && gainsDirty_.load(std::memory_order_acquire))
+    if (channel == 0
+        && pendingGainsSequence_.load(std::memory_order_acquire) != appliedGainsSequence_)
         rebuildFilter();
 
     const int bs = blockSize_;
@@ -231,30 +253,24 @@ void FftEq::process(juce::AudioBuffer<float>& buffer)
             const int toCopy = std::min(space, numSamples - pos);
 
             std::copy(data + pos, data + pos + toCopy, inputAccum_[ch].data() + accumPos_[ch]);
+            for (int i = 0; i < toCopy; ++i)
+            {
+                jassert(queueCount_[ch] > 0);
+                data[pos + i] = outputQueue_[ch][queueReadPos_[ch]];
+                queueReadPos_[ch] = (queueReadPos_[ch] + 1) % qs;
+                --queueCount_[ch];
+            }
             accumPos_[ch] += toCopy;
             pos += toCopy;
 
             if (accumPos_[ch] == bs)
             {
+                jassert(queueCount_[ch] + bs <= qs);
                 processInternalBlock(ch);
                 accumPos_[ch] = 0;
             }
         }
 
-        // Drain output queue to host buffer
-        for (int i = 0; i < numSamples; ++i)
-        {
-            if (queueCount_[ch] > 0)
-            {
-                data[i] = outputQueue_[ch][queueReadPos_[ch]];
-                queueReadPos_[ch] = (queueReadPos_[ch] + 1) % qs;
-                --queueCount_[ch];
-            }
-            else
-            {
-                data[i] = 0.0f; // underrun — should not happen in steady state
-            }
-        }
     }
 }
 

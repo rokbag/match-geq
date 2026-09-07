@@ -5,11 +5,155 @@
 #include "eq_core/FreqEnvelope.hpp"
 #include "eq_core/FrequencyTable.hpp"
 
-void PluginProcessor::MatchingStatus::setState(State s)
+#include <algorithm>
+#include <exception>
+
+namespace
 {
-    state_ = s;
-    for (auto& cb : callbacks_)
-        cb(state_);
+
+std::vector<std::string> referenceFileNames(
+    const std::vector<std::filesystem::path>& referenceFiles)
+{
+    std::vector<std::string> names;
+    names.reserve(referenceFiles.size());
+    for (const auto& path : referenceFiles)
+        names.push_back(path.filename().string());
+    return names;
+}
+
+std::optional<std::array<float, eq_core::kNumBands>> spectrumBands(
+    const spectrum_analyzer::SpectrumData& spectrum)
+{
+    const auto& magnitudeDb = spectrum.magnitudeDb;
+    const int numBins = static_cast<int>(magnitudeDb.size());
+    if (numBins < 2 || spectrum.sampleRate <= 0.0)
+        return std::nullopt;
+
+    const float binWidth =
+        static_cast<float>(spectrum.sampleRate) / static_cast<float>(2 * (numBins - 1));
+    std::array<float, eq_core::kNumBands> bands{};
+    float sum = 0.0f;
+    for (int i = 0; i < eq_core::kNumBands; ++i)
+    {
+        int bin = static_cast<int>(eq_core::kIsoFrequencies[i] / binWidth + 0.5f);
+        bin = std::clamp(bin, 0, numBins - 1);
+        bands[i] = magnitudeDb[static_cast<size_t>(bin)];
+        sum += bands[i];
+    }
+
+    const float mean = sum / static_cast<float>(eq_core::kNumBands);
+    for (float& value : bands)
+        value -= mean;
+    return bands;
+}
+
+} // namespace
+
+eq_core::IMatchingStatus::State PluginProcessor::MatchingStatus::getState() const
+{
+    const std::scoped_lock lock(mutex_);
+    return state_;
+}
+
+float PluginProcessor::MatchingStatus::getCapturedDurationSeconds() const
+{
+    return capturedDuration_.load(std::memory_order_acquire);
+}
+
+int PluginProcessor::MatchingStatus::getReferenceFileCount() const
+{
+    const std::scoped_lock lock(mutex_);
+    return static_cast<int>(refFileNames_.size());
+}
+
+std::vector<std::string> PluginProcessor::MatchingStatus::getReferenceFileNames() const
+{
+    const std::scoped_lock lock(mutex_);
+    return refFileNames_;
+}
+
+std::array<float, eq_core::kNumBands> PluginProcessor::MatchingStatus::getLastCorrection() const
+{
+    const std::scoped_lock lock(mutex_);
+    return lastCorrection_;
+}
+
+std::array<float, eq_core::kNumBands> PluginProcessor::MatchingStatus::getRefSpectrumBands() const
+{
+    const std::scoped_lock lock(mutex_);
+    return refSpectrumBands_;
+}
+
+bool PluginProcessor::MatchingStatus::hasRefSpectrum() const
+{
+    const std::scoped_lock lock(mutex_);
+    return hasRefSpectrum_;
+}
+
+void PluginProcessor::MatchingStatus::onStatusChanged(StatusCallback callback)
+{
+    const std::scoped_lock lock(mutex_);
+    callbacks_.push_back(std::move(callback));
+}
+
+void PluginProcessor::MatchingStatus::beginRevision(std::uint64_t revision, State state)
+{
+    std::vector<StatusCallback> callbacks;
+    {
+        const std::scoped_lock lock(mutex_);
+        if (revision < revision_)
+            return;
+        revision_ = revision;
+        state_ = state;
+        callbacks = callbacks_;
+    }
+    for (auto& callback : callbacks)
+        callback(state);
+}
+
+bool PluginProcessor::MatchingStatus::publishAnalysis(
+    std::uint64_t revision,
+    State state,
+    const std::optional<std::array<float, eq_core::kNumBands>>& correction,
+    const std::optional<std::array<float, eq_core::kNumBands>>& refSpectrumBands)
+{
+    std::vector<StatusCallback> callbacks;
+    {
+        const std::scoped_lock lock(mutex_);
+        if (revision != revision_)
+            return false;
+
+        if (correction)
+            lastCorrection_ = *correction;
+        if (refSpectrumBands)
+        {
+            refSpectrumBands_ = *refSpectrumBands;
+            hasRefSpectrum_ = true;
+        }
+        state_ = state;
+        callbacks = callbacks_;
+    }
+    for (auto& callback : callbacks)
+        callback(state);
+    return true;
+}
+
+void PluginProcessor::MatchingStatus::setCapturedDuration(float duration)
+{
+    capturedDuration_.store(duration, std::memory_order_release);
+}
+
+void PluginProcessor::MatchingStatus::setReferenceFiles(std::vector<std::string> names)
+{
+    const std::scoped_lock lock(mutex_);
+    refFileNames_ = std::move(names);
+}
+
+void PluginProcessor::MatchingStatus::clearRefSpectrum()
+{
+    const std::scoped_lock lock(mutex_);
+    refSpectrumBands_ = {};
+    hasRefSpectrum_ = false;
 }
 
 PluginProcessor::PluginProcessor()
@@ -39,15 +183,26 @@ PluginProcessor::PluginProcessor()
     eqModel_.registerAllBandsChangedCallback([updateFftGains](std::span<const float>) { updateFftGains(); });
     eqModel_.registerStrengthChangedCallback([updateFftGains](float) { updateFftGains(); });
     eqModel_.registerFreqRangeChangedCallback([updateFftGains](float, float) { updateFftGains(); });
+    eqModel_.registerBypassChangedCallback(
+        [this](bool bypassed) { bypassed_.store(bypassed, std::memory_order_release); });
+
+    analysisWorker_ = std::jthread(
+        [this](std::stop_token stopToken) { runAnalysisWorker(stopToken); });
 }
 
-PluginProcessor::~PluginProcessor() = default;
+PluginProcessor::~PluginProcessor()
+{
+    analysisWorker_.request_stop();
+    analysisCondition_.notify_all();
+    if (analysisWorker_.joinable())
+        analysisWorker_.join();
+}
 
 void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     fftEq_.prepare(sampleRate);
     audioCapture_.prepare(sampleRate, 30);
-    monoMixBuffer_.resize(static_cast<size_t>(samplesPerBlock));
+    monoMixBuffer_.resize(static_cast<size_t>(std::max(samplesPerBlock, 1)));
     setLatencySamples(fftEq_.latencySamples());
 
     // Push current model state into FftEq
@@ -64,31 +219,53 @@ void PluginProcessor::releaseResources()
     fftEq_.reset();
 }
 
+bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
+{
+    const auto inputLayout = layouts.getMainInputChannelSet();
+    const auto outputLayout = layouts.getMainOutputChannelSet();
+    return inputLayout == outputLayout
+        && (inputLayout == juce::AudioChannelSet::mono()
+            || inputLayout == juce::AudioChannelSet::stereo());
+}
+
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
 
+    const int numSamples = buffer.getNumSamples();
+    for (int channel = getTotalNumInputChannels(); channel < getTotalNumOutputChannels(); ++channel)
+        buffer.clear(channel, 0, numSamples);
+
     // Capture BEFORE EQ (original signal)
     if (audioCapture_.isCapturing())
     {
-        int numSamples = buffer.getNumSamples();
-        if (buffer.getNumChannels() >= 2)
+        const int numChannels = buffer.getNumChannels();
+        int position = 0;
+        while (position < numSamples && numChannels > 0)
         {
-            const float* left = buffer.getReadPointer(0);
-            const float* right = buffer.getReadPointer(1);
-            for (int i = 0; i < numSamples; ++i)
-                monoMixBuffer_[i] = (left[i] + right[i]) * 0.5f;
+            const int chunkSize = std::min(
+                numSamples - position, static_cast<int>(monoMixBuffer_.size()));
+            if (numChannels >= 2)
+            {
+                const float* left = buffer.getReadPointer(0, position);
+                const float* right = buffer.getReadPointer(1, position);
+                for (int i = 0; i < chunkSize; ++i)
+                    monoMixBuffer_[i] = (left[i] + right[i]) * 0.5f;
+            }
+            else
+            {
+                const float* mono = buffer.getReadPointer(0, position);
+                std::copy(mono, mono + chunkSize, monoMixBuffer_.begin());
+            }
+
+            audioCapture_.writeSamples(monoMixBuffer_.data(), chunkSize);
+            position += chunkSize;
         }
-        else
-        {
-            std::copy(buffer.getReadPointer(0), buffer.getReadPointer(0) + numSamples, monoMixBuffer_.begin());
-        }
-        audioCapture_.writeSamples(monoMixBuffer_.data(), numSamples);
         matchingStatus_.setCapturedDuration(audioCapture_.getCapturedDurationSeconds());
     }
 
     // EQ processing
-    if (!eqModel_.isBypassed())
+    if (!bypassed_.load(std::memory_order_acquire))
     {
         fftEq_.process(buffer);
     }
@@ -96,12 +273,12 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     buffer.applyGain(juce::Decibels::decibelsToGain(outputGainParam_->get()));
 }
 
-void PluginProcessor::setIrSize(int blockSize)
+void PluginProcessor::setIrSize(int newBlockSize)
 {
     juce::ScopedLock lock(getCallbackLock());
-    irSize_ = blockSize;
-    fftEq_.setBlockSize(blockSize);
-    setLatencySamples(blockSize);
+    irSize_.store(newBlockSize, std::memory_order_release);
+    fftEq_.setBlockSize(newBlockSize);
+    setLatencySamples(newBlockSize);
     updateHostDisplay(juce::AudioProcessorListener::ChangeDetails{}.withLatencyChanged(true));
 }
 
@@ -118,9 +295,9 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destData)
     xml->setAttribute("strength", eqModel_.getStrength());
     xml->setAttribute("freqLowBand", eqModel_.getFreqLow());
     xml->setAttribute("freqHighBand", eqModel_.getFreqHigh());
-    xml->setAttribute("bypass", eqModel_.isBypassed());
+    xml->setAttribute("bypass", bypassed_.load(std::memory_order_acquire));
     xml->setAttribute("outputGain", outputGainParam_->get());
-    xml->setAttribute("displayRangeDb", maxCorrectionDb_);
+    xml->setAttribute("displayRangeDb", maxCorrectionDb_.load(std::memory_order_acquire));
     copyXmlToBinary(*xml, destData);
 }
 
@@ -145,24 +322,49 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
 
 void PluginProcessor::addReferenceFile(const std::filesystem::path& file)
 {
-    if (referenceFiles_.size() < 5)
+    std::uint64_t revision = 0;
+    std::vector<std::string> names;
+    bool hasCapture = false;
     {
+        const std::scoped_lock lock(analysisMutex_);
+        if (referenceFiles_.size() >= 5)
+            return;
+
         referenceFiles_.push_back(file);
-        matchingStatus_.setRefCount(static_cast<int>(referenceFiles_.size()));
-        std::vector<std::string> names;
-        for (const auto& p : referenceFiles_)
-            names.push_back(p.filename().string());
-        matchingStatus_.setReferenceFileNames(std::move(names));
+        refSpectrum_.reset();
+        pendingAnalysis_.reset();
+        revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
+        names = referenceFileNames(referenceFiles_);
+        hasCapture = static_cast<bool>(capturedAudio_);
     }
+    matchingStatus_.setReferenceFiles(std::move(names));
+    matchingStatus_.clearRefSpectrum();
+    matchingStatus_.beginRevision(
+        revision,
+        audioCapture_.isCapturing()
+            ? eq_core::IMatchingStatus::State::Learning
+            : (hasCapture ? eq_core::IMatchingStatus::State::Captured
+                          : eq_core::IMatchingStatus::State::Idle));
 }
 
 void PluginProcessor::clearReferenceFiles()
 {
-    referenceFiles_.clear();
-    refSpectrum_.reset();
-    matchingStatus_.setRefCount(0);
-    matchingStatus_.setReferenceFileNames({});
+    std::uint64_t revision = 0;
+    bool hasCapture = false;
+    {
+        const std::scoped_lock lock(analysisMutex_);
+        referenceFiles_.clear();
+        refSpectrum_.reset();
+        pendingAnalysis_.reset();
+        revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
+        hasCapture = static_cast<bool>(capturedAudio_);
+    }
+    matchingStatus_.setReferenceFiles({});
     matchingStatus_.clearRefSpectrum();
+    matchingStatus_.beginRevision(
+        revision,
+        hasCapture ? eq_core::IMatchingStatus::State::Captured
+                   : eq_core::IMatchingStatus::State::Idle);
 }
 
 void PluginProcessor::toggleLearn()
@@ -170,136 +372,260 @@ void PluginProcessor::toggleLearn()
     if (audioCapture_.isCapturing())
     {
         audioCapture_.stopCapture();
+        const auto capturedAudio = audioCapture_.getCapturedAudio();
+        {
+            const std::scoped_lock lock(analysisMutex_);
+            capturedAudio_ = std::make_shared<const std::vector<float>>(
+                capturedAudio.begin(), capturedAudio.end());
+            capturedSpectrum_.reset();
+        }
         analyzeCapture();
     }
     else
     {
-        capturedSpectrum_.reset();
+        std::uint64_t revision = 0;
+        {
+            const std::scoped_lock lock(analysisMutex_);
+            capturedAudio_.reset();
+            capturedSpectrum_.reset();
+            pendingAnalysis_.reset();
+            revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
+        }
         audioCapture_.startCapture();
-        matchingStatus_.setState(eq_core::IMatchingStatus::State::Learning);
+        matchingStatus_.setCapturedDuration(0.0f);
+        matchingStatus_.beginRevision(revision, eq_core::IMatchingStatus::State::Learning);
     }
 }
 
 void PluginProcessor::clearCapture()
 {
     audioCapture_.stopCapture();
-    matchingStatus_.setState(eq_core::IMatchingStatus::State::Idle);
+    std::uint64_t revision = 0;
+    {
+        const std::scoped_lock lock(analysisMutex_);
+        capturedAudio_.reset();
+        capturedSpectrum_.reset();
+        pendingAnalysis_.reset();
+        revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
+    }
+    matchingStatus_.beginRevision(revision, eq_core::IMatchingStatus::State::Idle);
     matchingStatus_.setCapturedDuration(0.0f);
 }
 
-void PluginProcessor::analyzeCapture()
+void PluginProcessor::queueAnalysis(AnalysisKind kind)
 {
-    matchingStatus_.setState(eq_core::IMatchingStatus::State::Analyzing);
+    AnalysisJob job;
+    {
+        const std::scoped_lock lock(analysisMutex_);
+        job.kind = kind;
+        job.revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
+        job.sampleRate = audioCapture_.getSampleRate();
+        job.maxCorrectionDb = maxCorrectionDb_.load(std::memory_order_acquire);
+        job.capturedAudio = capturedAudio_;
+        job.referenceFiles = referenceFiles_;
+        job.capturedSpectrum = capturedSpectrum_;
+        job.refSpectrum = refSpectrum_;
+    }
 
-    std::thread(
-        [this]()
-        {
-            auto capturedAudio = audioCapture_.getCapturedAudio();
-            capturedSpectrum_ = spectrumAnalyzer_.analyze(capturedAudio, audioCapture_.getSampleRate());
+    matchingStatus_.beginRevision(job.revision, eq_core::IMatchingStatus::State::Analyzing);
 
-            if (refSpectrum_)
-            {
-                matching_engine::MatchingEngine::Config config;
-                config.maxCorrectionDb = maxCorrectionDb_;
-                config.strength = 1.0f;
-                lastCorrection_ = matchingEngine_.computeCorrection(*refSpectrum_, *capturedSpectrum_, config);
-                matchingStatus_.setLastCorrection(lastCorrection_);
-                matchingStatus_.setState(eq_core::IMatchingStatus::State::Ready);
-            }
-            else
-            {
-                matchingStatus_.setState(eq_core::IMatchingStatus::State::Captured);
-            }
-        })
-        .detach();
+    {
+        const std::scoped_lock lock(analysisMutex_);
+        if (job.revision != currentAnalysisRevision_)
+            return;
+        pendingAnalysis_ = std::move(job);
+    }
+    analysisCondition_.notify_one();
 }
 
-void PluginProcessor::analyzeReferences()
+void PluginProcessor::runAnalysisWorker(std::stop_token stopToken)
 {
-    matchingStatus_.setState(eq_core::IMatchingStatus::State::Analyzing);
+    while (!stopToken.stop_requested())
+    {
+        std::optional<AnalysisJob> job;
+        {
+            std::unique_lock lock(analysisMutex_);
+            analysisCondition_.wait(
+                lock,
+                [this, &stopToken]()
+                {
+                    return stopToken.stop_requested() || pendingAnalysis_.has_value();
+                });
+            if (stopToken.stop_requested())
+                return;
 
-    std::thread(
-        [this]()
+            job = std::move(pendingAnalysis_);
+            pendingAnalysis_.reset();
+        }
+
+        processAnalysisJob(std::move(*job), stopToken);
+    }
+}
+
+void PluginProcessor::processAnalysisJob(AnalysisJob job, std::stop_token stopToken)
+{
+    const auto isCancelled = [this, revision = job.revision, &stopToken]()
+    {
+        if (stopToken.stop_requested())
+            return true;
+        const std::scoped_lock lock(analysisMutex_);
+        return revision != currentAnalysisRevision_;
+    };
+
+    try
+    {
+        auto capturedSpectrum = std::move(job.capturedSpectrum);
+        if (!capturedSpectrum && job.capturedAudio)
+        {
+            const double sampleRate = job.sampleRate > 0.0 ? job.sampleRate : 44100.0;
+            capturedSpectrum = std::make_shared<const spectrum_analyzer::SpectrumData>(
+                spectrumAnalyzer_.analyze(*job.capturedAudio, sampleRate));
+        }
+
+        if (isCancelled())
+            return;
+
+        auto refSpectrum = std::move(job.refSpectrum);
+        bool referenceAnalysisFailed = false;
+        if (!refSpectrum && !job.referenceFiles.empty())
         {
             std::vector<spectrum_analyzer::SpectrumData> refSpectra;
-            for (const auto& path : referenceFiles_)
+            refSpectra.reserve(job.referenceFiles.size());
+            const double targetSampleRate = job.sampleRate > 0.0 ? job.sampleRate : 44100.0;
+            for (const auto& path : job.referenceFiles)
             {
-                auto loaded = fileLoader_.load(juce::File(path.string()), audioCapture_.getSampleRate());
+                if (isCancelled())
+                    return;
+
+                auto loaded = fileLoader_.load(juce::File(path.string()), targetSampleRate);
+                if (isCancelled())
+                    return;
                 if (!loaded.samples.empty())
-                {
                     refSpectra.push_back(spectrumAnalyzer_.analyze(loaded.samples, loaded.sampleRate));
-                }
             }
 
             if (refSpectra.empty())
             {
-                matchingStatus_.setState(eq_core::IMatchingStatus::State::Error);
-                return;
-            }
-
-            refSpectrum_ = spectrum_analyzer::SpectrumAnalyzer::average(refSpectra);
-
-            // Map reference spectrum to 31 ISO bands for display.
-            // Normalize by the mean of the 31 ISO band values so the curve shape is
-            // preserved across its full dynamic range (no hard clamp).
-            {
-                const auto& magDb = refSpectrum_->magnitudeDb;
-                int numBins = static_cast<int>(magDb.size());
-                float binWidth = static_cast<float>(refSpectrum_->sampleRate) / static_cast<float>(2 * (numBins - 1));
-
-                std::array<float, eq_core::kNumBands> bands{};
-                float sum = 0.0f;
-                for (int i = 0; i < eq_core::kNumBands; ++i)
-                {
-                    int bin = static_cast<int>(eq_core::kIsoFrequencies[i] / binWidth + 0.5f);
-                    bin = std::clamp(bin, 0, numBins - 1);
-                    bands[i] = magDb[static_cast<size_t>(bin)];
-                    sum += bands[i];
-                }
-                float mean = sum / static_cast<float>(eq_core::kNumBands);
-                for (float& v : bands)
-                    v -= mean;
-                matchingStatus_.setRefSpectrumBands(bands);
-            }
-
-            if (capturedSpectrum_)
-            {
-                matching_engine::MatchingEngine::Config config;
-                config.maxCorrectionDb = maxCorrectionDb_;
-                config.strength = 1.0f;
-                lastCorrection_ = matchingEngine_.computeCorrection(*refSpectrum_, *capturedSpectrum_, config);
-                matchingStatus_.setLastCorrection(lastCorrection_);
-                matchingStatus_.setState(eq_core::IMatchingStatus::State::Ready);
+                referenceAnalysisFailed = true;
             }
             else
             {
-                matchingStatus_.setState(eq_core::IMatchingStatus::State::Idle);
+                refSpectrum = std::make_shared<const spectrum_analyzer::SpectrumData>(
+                    spectrum_analyzer::SpectrumAnalyzer::average(refSpectra));
             }
-        })
-        .detach();
+        }
+
+        if (job.kind == AnalysisKind::References && job.referenceFiles.empty())
+            referenceAnalysisFailed = true;
+
+        if (isCancelled())
+            return;
+
+        std::optional<std::array<float, eq_core::kNumBands>> correction;
+        if (!referenceAnalysisFailed && capturedSpectrum && refSpectrum)
+        {
+            matching_engine::MatchingEngine::Config config;
+            config.maxCorrectionDb = job.maxCorrectionDb;
+            config.strength = 1.0f;
+            correction = matchingEngine_.computeCorrection(*refSpectrum, *capturedSpectrum, config);
+        }
+
+        const auto refBands = refSpectrum ? spectrumBands(*refSpectrum) : std::nullopt;
+        auto state = eq_core::IMatchingStatus::State::Idle;
+        if (referenceAnalysisFailed)
+            state = eq_core::IMatchingStatus::State::Error;
+        else if (correction)
+            state = eq_core::IMatchingStatus::State::Ready;
+        else if (capturedSpectrum)
+            state = eq_core::IMatchingStatus::State::Captured;
+
+        {
+            const std::scoped_lock lock(analysisMutex_);
+            if (job.revision != currentAnalysisRevision_ || stopToken.stop_requested())
+                return;
+            capturedSpectrum_ = std::move(capturedSpectrum);
+            if (!referenceAnalysisFailed)
+                refSpectrum_ = std::move(refSpectrum);
+        }
+
+        matchingStatus_.publishAnalysis(job.revision, state, correction, refBands);
+    }
+    catch (const std::exception&)
+    {
+        matchingStatus_.publishAnalysis(
+            job.revision,
+            eq_core::IMatchingStatus::State::Error,
+            std::nullopt,
+            std::nullopt);
+    }
+    catch (...)
+    {
+        matchingStatus_.publishAnalysis(
+            job.revision,
+            eq_core::IMatchingStatus::State::Error,
+            std::nullopt,
+            std::nullopt);
+    }
+}
+
+void PluginProcessor::analyzeCapture()
+{
+    queueAnalysis(AnalysisKind::Capture);
+}
+
+void PluginProcessor::analyzeReferences()
+{
+    queueAnalysis(AnalysisKind::References);
 }
 
 void PluginProcessor::applyCorrection()
 {
-    eqModel_.setAllBandGains(lastCorrection_);
+    if (matchingStatus_.getState() == eq_core::IMatchingStatus::State::Ready)
+        eqModel_.setAllBandGains(matchingStatus_.getLastCorrection());
 }
 
 void PluginProcessor::setMaxCorrectionDb(float maxDb)
 {
-    maxCorrectionDb_ = maxDb;
+    if (maxCorrectionDb_.exchange(maxDb, std::memory_order_acq_rel) == maxDb)
+        return;
+
+    bool hasCapture = false;
+    std::uint64_t revision = 0;
+    {
+        const std::scoped_lock lock(analysisMutex_);
+        pendingAnalysis_.reset();
+        revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
+        hasCapture = static_cast<bool>(capturedAudio_);
+    }
+    matchingStatus_.beginRevision(
+        revision,
+        hasCapture ? eq_core::IMatchingStatus::State::Captured
+                   : eq_core::IMatchingStatus::State::Idle);
 }
 
 void PluginProcessor::removeReferenceFile(int index)
 {
-    if (index < 0 || index >= static_cast<int>(referenceFiles_.size())) return;
-    referenceFiles_.erase(referenceFiles_.begin() + index);
-    matchingStatus_.setRefCount(static_cast<int>(referenceFiles_.size()));
     std::vector<std::string> names;
-    for (const auto& p : referenceFiles_)
-        names.push_back(p.filename().string());
-    matchingStatus_.setReferenceFileNames(std::move(names));
-    refSpectrum_.reset();
+    std::uint64_t revision = 0;
+    bool hasCapture = false;
+    {
+        const std::scoped_lock lock(analysisMutex_);
+        if (index < 0 || index >= static_cast<int>(referenceFiles_.size()))
+            return;
+
+        referenceFiles_.erase(referenceFiles_.begin() + index);
+        refSpectrum_.reset();
+        pendingAnalysis_.reset();
+        revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
+        names = referenceFileNames(referenceFiles_);
+        hasCapture = static_cast<bool>(capturedAudio_);
+    }
+    matchingStatus_.setReferenceFiles(std::move(names));
     matchingStatus_.clearRefSpectrum();
+    matchingStatus_.beginRevision(
+        revision,
+        hasCapture ? eq_core::IMatchingStatus::State::Captured
+                   : eq_core::IMatchingStatus::State::Idle);
 }
 
 eq_core::IEqModel& PluginProcessor::getEqModel()

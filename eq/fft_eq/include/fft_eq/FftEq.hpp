@@ -4,6 +4,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <juce_dsp/juce_dsp.h>
 #include <memory>
 #include <span>
@@ -41,7 +42,7 @@ public:
     void process(juce::AudioBuffer<float>& buffer);
 
 private:
-    void rebuildFilter();
+    bool rebuildFilter();
     void processInternalBlock(int channel);
     void allocateBuffers();
 
@@ -53,7 +54,8 @@ private:
 
     // Gain staging (written from any thread, read on audio thread)
     std::array<std::atomic<float>, eq_core::kNumBands> pendingGains_{};
-    std::atomic<bool> gainsDirty_{false};
+    std::atomic<std::uint64_t> pendingGainsSequence_{0};
+    std::uint64_t appliedGainsSequence_ = 0;
 
     // Filter magnitude response — built from gains, used to derive H_re_/H_im_ (audio thread only)
     std::vector<float> H_;

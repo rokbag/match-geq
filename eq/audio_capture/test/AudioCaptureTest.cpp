@@ -1,6 +1,8 @@
 #include "audio_capture/AudioCapture.hpp"
 
+#include <atomic>
 #include <gtest/gtest.h>
+#include <thread>
 #include <vector>
 
 using namespace audio_capture;
@@ -83,4 +85,65 @@ TEST_F(AudioCaptureTest, StartCaptureResetsPosition)
     capture.startCapture(); // reset
     capture.stopCapture();
     EXPECT_EQ(capture.getCapturedAudio().size(), 0u);
+}
+
+TEST_F(AudioCaptureTest, StopCapturePublishesStableBuffer)
+{
+    std::vector<float> samples(257, 0.25f);
+    std::atomic<bool> writerStarted{false};
+    capture.startCapture();
+
+    std::thread writer(
+        [&]()
+        {
+            writerStarted.store(true, std::memory_order_release);
+            while (capture.isCapturing())
+                capture.writeSamples(samples.data(), static_cast<int>(samples.size()));
+        });
+
+    while (!writerStarted.load(std::memory_order_acquire))
+        std::this_thread::yield();
+
+    capture.stopCapture();
+    const auto capturedSize = capture.getCapturedAudio().size();
+    writer.join();
+
+    EXPECT_EQ(capture.getCapturedAudio().size(), capturedSize);
+    for (const float sample : capture.getCapturedAudio())
+        EXPECT_FLOAT_EQ(sample, 0.25f);
+}
+
+TEST_F(AudioCaptureTest, IgnoresEmptyWrites)
+{
+    capture.startCapture();
+
+    capture.writeSamples(nullptr, 1);
+    capture.writeSamples(nullptr, 0);
+
+    capture.stopCapture();
+    EXPECT_TRUE(capture.getCapturedAudio().empty());
+}
+
+TEST_F(AudioCaptureTest, PrepareStopsInFlightCaptureBeforeResizing)
+{
+    std::vector<float> samples(257, 0.25f);
+    std::atomic<bool> writerStarted{false};
+    capture.startCapture();
+    std::thread writer(
+        [&]()
+        {
+            writerStarted.store(true, std::memory_order_release);
+            while (capture.isCapturing())
+                capture.writeSamples(samples.data(), static_cast<int>(samples.size()));
+        });
+
+    while (!writerStarted.load(std::memory_order_acquire))
+        std::this_thread::yield();
+
+    capture.prepare(48000.0, 1);
+    writer.join();
+
+    EXPECT_FALSE(capture.isCapturing());
+    EXPECT_DOUBLE_EQ(capture.getSampleRate(), 48000.0);
+    EXPECT_TRUE(capture.getCapturedAudio().empty());
 }

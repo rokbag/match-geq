@@ -6,6 +6,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <numbers>
+#include <span>
 #include <thread>
 
 using namespace fft_eq;
@@ -21,6 +22,26 @@ static std::vector<float> processSignal(FftEq& eq, const std::vector<float>& inp
         std::copy(input.data() + pos, input.data() + pos + n, buf.getWritePointer(0));
         eq.process(buf);
         std::copy(buf.getReadPointer(0), buf.getReadPointer(0) + n, output.data() + pos);
+    }
+    return output;
+}
+
+static std::vector<float> processSignal(
+    FftEq& eq, const std::vector<float>& input, std::span<const int> hostBufferSizes)
+{
+    std::vector<float> output(input.size());
+    int bufferIndex = 0;
+    int position = 0;
+    while (position < static_cast<int>(input.size()))
+    {
+        const int requestedSize = hostBufferSizes[static_cast<size_t>(bufferIndex) % hostBufferSizes.size()];
+        const int numSamples = std::min(requestedSize, static_cast<int>(input.size()) - position);
+        juce::AudioBuffer<float> buffer(1, numSamples);
+        std::copy(input.data() + position, input.data() + position + numSamples, buffer.getWritePointer(0));
+        eq.process(buffer);
+        std::copy(buffer.getReadPointer(0), buffer.getReadPointer(0) + numSamples, output.data() + position);
+        position += numSamples;
+        ++bufferIndex;
     }
     return output;
 }
@@ -149,6 +170,32 @@ TEST(FftEqTest, ArbitraryBufferSizes)
     {
         EXPECT_NEAR(out512[i], out1024[i], 1e-4f) << "512 vs 1024 differ at " << i;
         EXPECT_NEAR(out512[i], out2048[i], 1e-4f) << "512 vs 2048 differ at " << i;
+    }
+}
+
+TEST(FftEqTest, FlatResponsePreservesSignalForLargeAndVariableHostBuffers)
+{
+    constexpr double sampleRate = 44100.0;
+    constexpr int totalSamples = 65536;
+    constexpr std::array<int, 6> hostBufferSizes = {128, 257, 1024, 2048, 16384, 1};
+
+    std::vector<float> input(totalSamples);
+    for (int i = 0; i < totalSamples; ++i)
+        input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / static_cast<float>(sampleRate));
+
+    for (const int internalBlockSize : {512, 4096})
+    {
+        FftEq eq;
+        eq.setBlockSize(internalBlockSize);
+        eq.prepare(sampleRate);
+
+        const auto output = processSignal(eq, input, hostBufferSizes);
+
+        for (int i = internalBlockSize; i < totalSamples; ++i)
+        {
+            EXPECT_NEAR(output[i], input[i - internalBlockSize], 1.0e-5f)
+                << "internal block " << internalBlockSize << ", sample " << i;
+        }
     }
 }
 

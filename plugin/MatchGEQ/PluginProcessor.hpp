@@ -11,8 +11,12 @@
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
+#include <cstdint>
 #include <filesystem>
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -25,6 +29,7 @@ public:
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    bool isBusesLayoutSupported(const BusesLayout&) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
@@ -52,9 +57,9 @@ public:
     void setMaxCorrectionDb(float maxDb) override;
     void removeReferenceFile(int index) override;
 
-    void setIrSize(int blockSize);
-    int getIrSize() const { return irSize_; }
-    float getMaxCorrectionDb() const { return maxCorrectionDb_; }
+    void setIrSize(int newBlockSize);
+    int getIrSize() const { return irSize_.load(std::memory_order_acquire); }
+    float getMaxCorrectionDb() const { return maxCorrectionDb_.load(std::memory_order_acquire); }
 
     // Getters for editor
     eq_core::IEqModel& getEqModel();
@@ -65,39 +70,56 @@ public:
 private:
     void analyzeCapture(); // called automatically when LEARN stops
 
+    enum class AnalysisKind
+    {
+        Capture,
+        References
+    };
+
+    struct AnalysisJob
+    {
+        AnalysisKind kind = AnalysisKind::Capture;
+        std::uint64_t revision = 0;
+        double sampleRate = 0.0;
+        float maxCorrectionDb = 6.0f;
+        std::shared_ptr<const std::vector<float>> capturedAudio;
+        std::vector<std::filesystem::path> referenceFiles;
+        std::shared_ptr<const spectrum_analyzer::SpectrumData> capturedSpectrum;
+        std::shared_ptr<const spectrum_analyzer::SpectrumData> refSpectrum;
+    };
+
+    void queueAnalysis(AnalysisKind kind);
+    void runAnalysisWorker(std::stop_token stopToken);
+    void processAnalysisJob(AnalysisJob job, std::stop_token stopToken);
+
     // --- Matching status ---
     class MatchingStatus : public eq_core::IMatchingStatus
     {
     public:
-        State getState() const override { return state_; }
-        float getCapturedDurationSeconds() const override { return capturedDuration_; }
-        int getReferenceFileCount() const override { return refCount_; }
-        std::vector<std::string> getReferenceFileNames() const override { return refFileNames_; }
-        std::array<float, eq_core::kNumBands> getLastCorrection() const override { return lastCorrection_; }
-        std::array<float, eq_core::kNumBands> getRefSpectrumBands() const override { return refSpectrumBands_; }
-        bool hasRefSpectrum() const override { return hasRefSpectrum_; }
-        void onStatusChanged(StatusCallback cb) override { callbacks_.push_back(std::move(cb)); }
+        State getState() const override;
+        float getCapturedDurationSeconds() const override;
+        int getReferenceFileCount() const override;
+        std::vector<std::string> getReferenceFileNames() const override;
+        std::array<float, eq_core::kNumBands> getLastCorrection() const override;
+        std::array<float, eq_core::kNumBands> getRefSpectrumBands() const override;
+        bool hasRefSpectrum() const override;
+        void onStatusChanged(StatusCallback cb) override;
 
-        void setState(State s);
-        void setCapturedDuration(float d) { capturedDuration_ = d; }
-        void setRefCount(int c) { refCount_ = c; }
-        void setReferenceFileNames(std::vector<std::string> names) { refFileNames_ = std::move(names); }
-        void setLastCorrection(const std::array<float, eq_core::kNumBands>& c) { lastCorrection_ = c; }
-        void setRefSpectrumBands(const std::array<float, eq_core::kNumBands>& b)
-        {
-            refSpectrumBands_ = b;
-            hasRefSpectrum_ = true;
-        }
-        void clearRefSpectrum()
-        {
-            refSpectrumBands_ = {};
-            hasRefSpectrum_ = false;
-        }
+        void beginRevision(std::uint64_t revision, State state);
+        bool publishAnalysis(
+            std::uint64_t revision,
+            State state,
+            const std::optional<std::array<float, eq_core::kNumBands>>& correction,
+            const std::optional<std::array<float, eq_core::kNumBands>>& refSpectrumBands);
+        void setCapturedDuration(float duration);
+        void setReferenceFiles(std::vector<std::string> names);
+        void clearRefSpectrum();
 
     private:
+        mutable std::mutex mutex_;
+        std::uint64_t revision_ = 0;
         State state_ = State::Idle;
-        float capturedDuration_ = 0.0f;
-        int refCount_ = 0;
+        std::atomic<float> capturedDuration_{0.0f};
         std::vector<std::string> refFileNames_;
         std::array<float, eq_core::kNumBands> lastCorrection_{};
         std::array<float, eq_core::kNumBands> refSpectrumBands_{};
@@ -120,12 +142,26 @@ private:
 
     MatchingStatus matchingStatus_;
     std::vector<std::filesystem::path> referenceFiles_;
-    std::array<float, eq_core::kNumBands> lastCorrection_{};
+    std::shared_ptr<const std::vector<float>> capturedAudio_;
+    std::shared_ptr<const spectrum_analyzer::SpectrumData> capturedSpectrum_;
+    std::shared_ptr<const spectrum_analyzer::SpectrumData> refSpectrum_;
 
-    std::optional<spectrum_analyzer::SpectrumData> capturedSpectrum_;
-    std::optional<spectrum_analyzer::SpectrumData> refSpectrum_;
+    std::atomic<int> irSize_{fft_eq::FftEq::kDefaultBlockSize};
+    std::atomic<float> maxCorrectionDb_{6.0f};
+    std::atomic<bool> bypassed_{false};
+    std::vector<float> monoMixBuffer_{1, 0.0f};
 
-    int irSize_ = fft_eq::FftEq::kDefaultBlockSize;
-    float maxCorrectionDb_ = 6.0f;
-    std::vector<float> monoMixBuffer_;
+    // Thread ownership:
+    // - the audio callback owns FftEq's mutable DSP state and monoMixBuffer_;
+    //   setIrSize reconfigures FftEq only while holding the callback lock;
+    // - controller/message-thread calls replace immutable analysis inputs;
+    // - analysisWorker_ alone uses the analyzer/loader/engine and publishes results;
+    // - analysisMutex_ protects the input/result snapshots and job revision;
+    // - MatchingStatus protects its presentation snapshot independently.
+    std::mutex analysisMutex_;
+    std::condition_variable_any analysisCondition_;
+    std::optional<AnalysisJob> pendingAnalysis_;
+    std::uint64_t nextAnalysisRevision_ = 0;
+    std::uint64_t currentAnalysisRevision_ = 0;
+    std::jthread analysisWorker_;
 };

@@ -49,3 +49,29 @@ target_compile_definitions(MatchGEQ
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
 )
+
+add_executable(MatchGEQ_processor_ut
+    test/PluginProcessorTest.cpp
+)
+
+target_include_directories(MatchGEQ_processor_ut
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_link_libraries(MatchGEQ_processor_ut
+    PRIVATE
+        MatchGEQ
+        eq_core
+        fft_eq
+        spectrum_analyzer
+        matching_engine
+        file_loader
+        audio_capture
+        juce::juce_audio_processors
+        GTest::gtest_main
+)
+
+include(GoogleTest)
+gtest_discover_tests(MatchGEQ_processor_ut)
+add_dependencies(ut MatchGEQ_processor_ut)
