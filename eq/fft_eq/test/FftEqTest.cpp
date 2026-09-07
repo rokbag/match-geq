@@ -1,9 +1,12 @@
 #include "fft_eq/FftEq.hpp"
 
 #include "eq_core/EqModel.hpp"
+#include "eq_core/FrequencyTable.hpp"
 
 #include <array>
 #include <cmath>
+#include <complex>
+#include <cstdint>
 #include <gtest/gtest.h>
 #include <numbers>
 #include <span>
@@ -53,6 +56,24 @@ static float rms(const std::vector<float>& v, int start, int end)
     for (int i = start; i < end; ++i)
         sum += static_cast<double>(v[i]) * v[i];
     return static_cast<float>(std::sqrt(sum / (end - start)));
+}
+
+static float magnitudeDbAt(
+    const std::vector<float>& impulseResponse,
+    int responseStart,
+    double sampleRate,
+    float frequency)
+{
+    std::complex<double> response;
+    const double radiansPerSample =
+        -2.0 * std::numbers::pi * static_cast<double>(frequency) / sampleRate;
+    for (int i = responseStart; i < static_cast<int>(impulseResponse.size()); ++i)
+    {
+        const double phase = radiansPerSample * static_cast<double>(i - responseStart);
+        response += static_cast<double>(impulseResponse[i])
+                  * std::complex<double>(std::cos(phase), std::sin(phase));
+    }
+    return static_cast<float>(20.0 * std::log10(std::max(std::abs(response), 1.0e-12)));
 }
 
 TEST(FftEqTest, PrepareDoesNotCrash)
@@ -195,6 +216,145 @@ TEST(FftEqTest, FlatResponsePreservesSignalForLargeAndVariableHostBuffers)
         {
             EXPECT_NEAR(output[i], input[i - internalBlockSize], 1.0e-5f)
                 << "internal block " << internalBlockSize << ", sample " << i;
+        }
+    }
+}
+
+TEST(FftEqTest, ImpulseResponseIsIndependentOfPositionWithinBlock)
+{
+    constexpr int signalLength = 81920;
+    std::array<float, eq_core::kNumBands> gains{};
+    gains[7] = 12.0f;
+    gains[8] = -12.0f;
+    gains[9] = 12.0f;
+    gains[10] = -12.0f;
+
+    for (const double sampleRate : {44100.0, 48000.0, 96000.0})
+    {
+        for (const int blockSize : {512, 1024, 2048, 4096, 8192})
+        {
+            auto processImpulseAt = [&](int position)
+            {
+                FftEq eq;
+                eq.setBlockSize(blockSize);
+                eq.prepare(sampleRate);
+                eq.setGains(gains);
+
+                std::vector<float> impulse(signalLength, 0.0f);
+                impulse[position] = 1.0f;
+                return processSignal(eq, impulse, 128);
+            };
+
+            const int shift = blockSize - 1;
+            const auto unshifted = processImpulseAt(0);
+            const auto shifted = processImpulseAt(shift);
+            float maxError = 0.0f;
+            for (int i = shift; i < signalLength; ++i)
+                maxError = std::max(maxError, std::abs(shifted[i] - unshifted[i - shift]));
+
+            EXPECT_LE(maxError, 1.0e-5f)
+                << "sample rate " << sampleRate << ", internal block size " << blockSize;
+        }
+    }
+}
+
+TEST(FftEqTest, BlockProcessingMatchesLinearConvolutionWithImpulseResponse)
+{
+    constexpr int blockSize = 512;
+    constexpr int inputLength = 256;
+    constexpr int outputLength = blockSize + 65536 + inputLength;
+    std::array<float, eq_core::kNumBands> gains{};
+    gains[7] = 12.0f;
+    gains[8] = -12.0f;
+    gains[9] = 12.0f;
+    gains[10] = -12.0f;
+
+    auto run = [&](const std::vector<float>& input)
+    {
+        FftEq eq;
+        eq.setBlockSize(blockSize);
+        eq.prepare(44100.0);
+        eq.setGains(gains);
+        return processSignal(eq, input, 128);
+    };
+
+    std::vector<float> impulse(outputLength, 0.0f);
+    impulse[0] = 1.0f;
+    const auto impulseResponse = run(impulse);
+
+    std::vector<float> input(outputLength, 0.0f);
+    std::uint32_t noiseState = 0x12345678U;
+    double chirpPhase = 0.0;
+    for (int i = 0; i < inputLength; ++i)
+    {
+        const double sweepFrequency = 30.0 + 18000.0 * static_cast<double>(i) / inputLength;
+        chirpPhase += 2.0 * std::numbers::pi * sweepFrequency / 44100.0;
+        noiseState = noiseState * 1664525U + 1013904223U;
+        const float noise =
+            static_cast<float>(static_cast<double>(noiseState) / 4294967295.0 - 0.5);
+        input[i] = 0.35f * static_cast<float>(std::sin(chirpPhase)) + 0.1f * noise;
+    }
+    const auto actual = run(input);
+
+    std::vector<float> expected(outputLength, 0.0f);
+    for (int outputIndex = 0; outputIndex < outputLength; ++outputIndex)
+    {
+        double sample = 0.0;
+        const int lastInputIndex = std::min(outputIndex, inputLength - 1);
+        for (int inputIndex = 0; inputIndex <= lastInputIndex; ++inputIndex)
+            sample += static_cast<double>(input[inputIndex])
+                    * impulseResponse[outputIndex - inputIndex];
+        expected[outputIndex] = static_cast<float>(sample);
+    }
+
+    float maxError = 0.0f;
+    for (int i = 0; i < outputLength; ++i)
+        maxError = std::max(maxError, std::abs(actual[i] - expected[i]));
+
+    EXPECT_LE(maxError, 1.0e-5f);
+}
+
+TEST(FftEqTest, EveryIsoBandMeetsCenterFrequencyGainAcrossQualityModes)
+{
+    constexpr int responseLength = 65536;
+    constexpr float toleranceDb = 1.0f;
+    std::array<float, eq_core::kNumBands> gains{};
+    for (int band = 0; band < eq_core::kNumBands; ++band)
+        gains[band] = band % 2 == 0 ? 6.0f : -6.0f;
+
+    for (const double sampleRate : {44100.0, 48000.0, 96000.0})
+    {
+        for (const int blockSize : {512, 1024, 2048, 4096, 8192})
+        {
+            FftEq eq;
+            eq.setBlockSize(blockSize);
+            eq.prepare(sampleRate);
+            eq.setGains(gains);
+
+            std::vector<float> impulse(blockSize + responseLength, 0.0f);
+            impulse[0] = 1.0f;
+            const auto output = processSignal(eq, impulse, 128);
+
+            float worstErrorDb = 0.0f;
+            int worstBand = 0;
+            for (int band = 0; band < eq_core::kNumBands; ++band)
+            {
+                const float measuredGainDb = magnitudeDbAt(
+                    output,
+                    blockSize,
+                    sampleRate,
+                    eq_core::kIsoFrequencies[band]);
+                const float errorDb = std::abs(measuredGainDb - gains[band]);
+                if (errorDb > worstErrorDb)
+                {
+                    worstErrorDb = errorDb;
+                    worstBand = band;
+                }
+            }
+
+            EXPECT_LE(worstErrorDb, toleranceDb)
+                << "sample rate " << sampleRate << ", internal block " << blockSize
+                << ", worst band " << eq_core::kIsoFrequencies[worstBand] << " Hz";
         }
     }
 }
@@ -480,5 +640,95 @@ TEST(FftEqTest, GainUpdateNoNaN)
     {
         EXPECT_FALSE(std::isnan(output[i])) << "NaN at sample " << i;
         EXPECT_FALSE(std::isinf(output[i])) << "Inf at sample " << i;
+    }
+}
+
+TEST(FftEqTest, GainTransitionKeepsStereoChannelsCoherent)
+{
+    constexpr int blockSize = 512;
+    constexpr int hostBlockSize = 128;
+    constexpr int totalSamples = blockSize * 12;
+    FftEq eq;
+    eq.setBlockSize(blockSize);
+    eq.prepare(44100.0);
+
+    std::array<float, eq_core::kNumBands> gains{};
+    std::vector<float> left;
+    std::vector<float> right;
+    left.reserve(totalSamples);
+    right.reserve(totalSamples);
+
+    for (int position = 0; position < totalSamples; position += hostBlockSize)
+    {
+        if (position == blockSize * 4)
+        {
+            for (int band = 0; band < eq_core::kNumBands; ++band)
+                gains[band] = band % 2 == 0 ? 12.0f : -12.0f;
+            eq.setGains(gains);
+        }
+
+        juce::AudioBuffer<float> buffer(2, hostBlockSize);
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            for (int i = 0; i < hostBlockSize; ++i)
+            {
+                buffer.setSample(
+                    channel,
+                    i,
+                    std::sin(
+                        2.0f * std::numbers::pi_v<float> * 440.0f
+                        * static_cast<float>(position + i) / 44100.0f));
+            }
+        }
+        eq.process(buffer);
+        std::copy_n(buffer.getReadPointer(0), hostBlockSize, std::back_inserter(left));
+        std::copy_n(buffer.getReadPointer(1), hostBlockSize, std::back_inserter(right));
+    }
+
+    for (int i = 0; i < totalSamples; ++i)
+        EXPECT_NEAR(left[i], right[i], 1.0e-6f) << "sample " << i;
+}
+
+TEST(FftEqTest, GainTransitionDoesNotCreateClicks)
+{
+    constexpr int blockSize = 512;
+    constexpr int hostBlockSize = 128;
+    constexpr int totalSamples = blockSize * 16;
+    FftEq eq;
+    eq.setBlockSize(blockSize);
+    eq.prepare(44100.0);
+
+    std::array<float, eq_core::kNumBands> gains{};
+    std::vector<float> output;
+    output.reserve(totalSamples);
+
+    for (int position = 0; position < totalSamples; position += hostBlockSize)
+    {
+        if (position == blockSize * 4 || position == blockSize * 10)
+        {
+            for (int band = 0; band < eq_core::kNumBands; ++band)
+                gains[band] = gains[band] == 0.0f ? (band % 2 == 0 ? 12.0f : -12.0f) : 0.0f;
+            eq.setGains(gains);
+        }
+
+        juce::AudioBuffer<float> buffer(1, hostBlockSize);
+        for (int i = 0; i < hostBlockSize; ++i)
+        {
+            buffer.setSample(
+                0,
+                i,
+                std::sin(
+                    2.0f * std::numbers::pi_v<float> * 440.0f
+                    * static_cast<float>(position + i) / 44100.0f));
+        }
+        eq.process(buffer);
+        std::copy_n(buffer.getReadPointer(0), hostBlockSize, std::back_inserter(output));
+    }
+
+    constexpr float clickThreshold = 0.5f;
+    for (int i = blockSize + 1; i < totalSamples; ++i)
+    {
+        EXPECT_LT(std::abs(output[i] - output[i - 1]), clickThreshold)
+            << "sample " << i;
     }
 }

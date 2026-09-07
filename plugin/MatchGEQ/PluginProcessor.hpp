@@ -31,6 +31,7 @@ public:
     void releaseResources() override;
     bool isBusesLayoutSupported(const BusesLayout&) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -69,6 +70,8 @@ public:
 
 private:
     void analyzeCapture(); // called automatically when LEARN stops
+    void processAudio(juce::AudioBuffer<float>& buffer, bool hostBypassed);
+    void prepareDryDelay();
 
     enum class AnalysisKind
     {
@@ -150,9 +153,16 @@ private:
     std::atomic<float> maxCorrectionDb_{6.0f};
     std::atomic<bool> bypassed_{false};
     std::vector<float> monoMixBuffer_{1, 0.0f};
+    std::array<std::vector<float>, fft_eq::FftEq::kMaxChannels> dryDelay_;
+    juce::AudioBuffer<float> delayedDryScratch_{fft_eq::FftEq::kMaxChannels, 1};
+    int dryDelayWritePos_ = 0;
+    float bypassMix_ = 0.0f;
+
+    static constexpr int kBypassTransitionSamples = 128;
 
     // Thread ownership:
-    // - the audio callback owns FftEq's mutable DSP state and monoMixBuffer_;
+    // - the audio callback owns FftEq's mutable DSP state, monoMixBuffer_,
+    //   dryDelay_, delayedDryScratch_, dryDelayWritePos_, and bypassMix_;
     //   setIrSize reconfigures FftEq only while holding the callback lock;
     // - controller/message-thread calls replace immutable analysis inputs;
     // - analysisWorker_ alone uses the analyzer/loader/engine and publishes results;

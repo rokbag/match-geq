@@ -203,6 +203,14 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     fftEq_.prepare(sampleRate);
     audioCapture_.prepare(sampleRate, 30);
     monoMixBuffer_.resize(static_cast<size_t>(std::max(samplesPerBlock, 1)));
+    delayedDryScratch_.setSize(
+        fft_eq::FftEq::kMaxChannels,
+        std::max(samplesPerBlock, 1),
+        false,
+        false,
+        true);
+    prepareDryDelay();
+    bypassMix_ = bypassed_.load(std::memory_order_acquire) ? 1.0f : 0.0f;
     setLatencySamples(fftEq_.latencySamples());
 
     // Push current model state into FftEq
@@ -217,6 +225,15 @@ void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 void PluginProcessor::releaseResources()
 {
     fftEq_.reset();
+    prepareDryDelay();
+}
+
+void PluginProcessor::prepareDryDelay()
+{
+    for (auto& channel : dryDelay_)
+        channel.assign(static_cast<size_t>(fftEq_.latencySamples()), 0.0f);
+    dryDelayWritePos_ = 0;
+    delayedDryScratch_.clear();
 }
 
 bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -229,6 +246,18 @@ bool PluginProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 }
 
 void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    processAudio(buffer, false);
+}
+
+void PluginProcessor::processBlockBypassed(
+    juce::AudioBuffer<float>& buffer,
+    juce::MidiBuffer&)
+{
+    processAudio(buffer, true);
+}
+
+void PluginProcessor::processAudio(juce::AudioBuffer<float>& buffer, bool hostBypassed)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -264,10 +293,54 @@ void PluginProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
         matchingStatus_.setCapturedDuration(audioCapture_.getCapturedDurationSeconds());
     }
 
-    // EQ processing
-    if (!bypassed_.load(std::memory_order_acquire))
+    const int numChannels = std::min(buffer.getNumChannels(), fft_eq::FftEq::kMaxChannels);
+    int position = 0;
+    while (position < numSamples && numChannels > 0)
     {
-        fftEq_.process(buffer);
+        const int chunkSize = std::min(
+            numSamples - position,
+            delayedDryScratch_.getNumSamples());
+
+        for (int i = 0; i < chunkSize; ++i)
+        {
+            for (int channel = 0; channel < numChannels; ++channel)
+            {
+                delayedDryScratch_.setSample(
+                    channel,
+                    i,
+                    dryDelay_[channel][static_cast<size_t>(dryDelayWritePos_)]);
+                dryDelay_[channel][static_cast<size_t>(dryDelayWritePos_)] =
+                    buffer.getSample(channel, position + i);
+            }
+            dryDelayWritePos_ = (dryDelayWritePos_ + 1) % fftEq_.latencySamples();
+        }
+
+        juce::AudioBuffer<float> wetChunk(
+            buffer.getArrayOfWritePointers(),
+            numChannels,
+            position,
+            chunkSize);
+        fftEq_.process(wetChunk);
+
+        const bool shouldBypass =
+            hostBypassed || bypassed_.load(std::memory_order_acquire);
+        const float targetMix = shouldBypass ? 1.0f : 0.0f;
+        constexpr float mixStep = 1.0f / static_cast<float>(kBypassTransitionSamples);
+        for (int i = 0; i < chunkSize; ++i)
+        {
+            if (bypassMix_ < targetMix)
+                bypassMix_ = std::min(targetMix, bypassMix_ + mixStep);
+            else if (bypassMix_ > targetMix)
+                bypassMix_ = std::max(targetMix, bypassMix_ - mixStep);
+
+            for (int channel = 0; channel < numChannels; ++channel)
+            {
+                const float wet = wetChunk.getSample(channel, i);
+                const float dry = delayedDryScratch_.getSample(channel, i);
+                wetChunk.setSample(channel, i, wet + bypassMix_ * (dry - wet));
+            }
+        }
+        position += chunkSize;
     }
 
     buffer.applyGain(juce::Decibels::decibelsToGain(outputGainParam_->get()));
@@ -278,6 +351,7 @@ void PluginProcessor::setIrSize(int newBlockSize)
     juce::ScopedLock lock(getCallbackLock());
     irSize_.store(newBlockSize, std::memory_order_release);
     fftEq_.setBlockSize(newBlockSize);
+    prepareDryDelay();
     setLatencySamples(newBlockSize);
     updateHostDisplay(juce::AudioProcessorListener::ChangeDetails{}.withLatencyChanged(true));
 }

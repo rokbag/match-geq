@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <juce_dsp/juce_dsp.h>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <vector>
 
@@ -33,8 +34,9 @@ public:
     // Flush all internal state between sessions.
     void reset();
 
-    // Thread-safe gain update — callable from any thread.
-    // Gains are in dB; picked up by the audio thread at the next OLA block boundary.
+    // Thread-safe control-thread gain update. Filter design happens here, never
+    // in process(); the audio thread picks up ready partitions at a block boundary.
+    // Do not call from the real-time audio thread.
     void setGains(std::span<const float, eq_core::kNumBands> gainsDb);
 
     // Process buffer in-place. Must be called from the audio thread only.
@@ -43,28 +45,52 @@ public:
 
 private:
     bool rebuildFilter();
-    void processInternalBlock(int channel);
+    void buildFilterPartitions(
+        std::span<const float, eq_core::kNumBands> gainsDb,
+        std::vector<float>& destination);
+    void processInternalBlock(int channel, float filterMix);
     void allocateBuffers();
 
     int fftSize() const { return blockSize_ * 2; }
     int numBins() const { return blockSize_ + 1; }
+    int spectrumSize() const { return numBins() * 2; }
+    int numPartitions() const { return (kFilterLength + blockSize_ - 1) / blockSize_; }
     int queueSize() const { return blockSize_ * 3; }
+
+    static constexpr int kFilterLength = 65536;
+    static constexpr int kFilterTransitionBlocks = 4;
 
     int blockSize_ = kDefaultBlockSize;
 
     // Gain staging (written from any thread, read on audio thread)
     std::array<std::atomic<float>, eq_core::kNumBands> pendingGains_{};
     std::atomic<std::uint64_t> pendingGainsSequence_{0};
-    std::uint64_t appliedGainsSequence_ = 0;
 
-    // Filter magnitude response — built from gains, used to derive H_re_/H_im_ (audio thread only)
-    std::vector<float> H_;
-    // Complex minimum-phase filter (same magnitude as H_, causal IR) — audio thread only
-    std::vector<float> H_re_;
-    std::vector<float> H_im_;
+    // Uniformly partitioned minimum-phase FIR. Its length is independent of
+    // latency/partition size so every ISO band remains available in every mode.
+    static constexpr int kFilterSlotCount = 3;
+    enum FilterSlotState
+    {
+        kFilterSlotFree,
+        kFilterSlotActive,
+        kFilterSlotPending,
+        kFilterSlotBuilding
+    };
+    std::array<std::vector<float>, kFilterSlotCount> filterSlots_;
+    std::array<std::atomic<int>, kFilterSlotCount> filterSlotStates_{};
+    std::vector<float> previousFilterPartitions_;
+    std::vector<float> filterImpulse_;
+    std::atomic<int> activeFilterSlot_{0};
+    std::atomic<int> pendingFilterSlot_{-1};
+    int filterTransitionBlock_ = kFilterTransitionBlocks;
+    bool hasProcessedBlocks_ = false;
+    std::mutex filterBuildMutex_;
 
-    // FFT engine — recreated when blockSize changes
+    // Convolution FFT is recreated when blockSize changes. Filter design always
+    // uses a fixed high-resolution FFT for mode-independent low-frequency behavior.
     std::unique_ptr<juce::dsp::FFT> fft_;
+    std::unique_ptr<juce::dsp::FFT> filterDesignFft_;
+    std::unique_ptr<juce::dsp::FFT> filterPartitionFft_;
 
     // Per-channel accumulator (input buffering up to blockSize_ samples)
     std::array<std::vector<float>, kMaxChannels> inputAccum_;
@@ -72,6 +98,10 @@ private:
 
     // Per-channel OLA overlap buffer
     std::array<std::vector<float>, kMaxChannels> overlap_;
+
+    // Per-channel circular history of spectra for uniform partitioned convolution.
+    std::array<std::vector<float>, kMaxChannels> inputSpectrumHistory_;
+    std::array<int, kMaxChannels> spectrumHistoryWritePos_{};
 
     // Per-channel circular output queue (holds processed output until host drains it)
     std::array<std::vector<float>, kMaxChannels> outputQueue_;
@@ -81,6 +111,8 @@ private:
 
     // Shared FFT work buffer — size 2*fftSize() as required by JUCE FFT API
     std::vector<float> workBuf_;
+    std::vector<float> filterDesignWorkBuf_;
+    std::vector<float> filterPartitionWorkBuf_;
 
     double sampleRate_{44100.0};
 };

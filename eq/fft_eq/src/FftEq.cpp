@@ -21,18 +21,33 @@ static int fftOrderForBlockSize(int blockSize)
     return order;
 }
 
+static int fftOrderForSize(int fftSize)
+{
+    int order = 0;
+    while (fftSize > 1)
+    {
+        fftSize >>= 1;
+        ++order;
+    }
+    return order;
+}
+
 FftEq::FftEq()
 {
     for (auto& a : pendingGains_)
         a.store(0.0f, std::memory_order_relaxed);
     fft_ = std::make_unique<juce::dsp::FFT>(fftOrderForBlockSize(blockSize_));
+    filterDesignFft_ = std::make_unique<juce::dsp::FFT>(fftOrderForSize(kFilterLength));
+    filterPartitionFft_ = std::make_unique<juce::dsp::FFT>(fftOrderForBlockSize(blockSize_));
     allocateBuffers();
 }
 
 void FftEq::setBlockSize(int blockSize)
 {
+    const std::scoped_lock lock(filterBuildMutex_);
     blockSize_ = blockSize;
     fft_ = std::make_unique<juce::dsp::FFT>(fftOrderForBlockSize(blockSize_));
+    filterPartitionFft_ = std::make_unique<juce::dsp::FFT>(fftOrderForBlockSize(blockSize_));
     allocateBuffers();
     reset();
     if (sampleRate_ > 0.0) rebuildFilter();
@@ -40,20 +55,38 @@ void FftEq::setBlockSize(int blockSize)
 
 void FftEq::allocateBuffers()
 {
-    H_.assign(numBins(), 1.0f);
-    H_re_.assign(numBins(), 1.0f);
-    H_im_.assign(numBins(), 0.0f);
     workBuf_.assign(static_cast<size_t>(fftSize()) * 2, 0.0f);
+    filterDesignWorkBuf_.assign(static_cast<size_t>(kFilterLength) * 2, 0.0f);
+    filterPartitionWorkBuf_.assign(static_cast<size_t>(fftSize()) * 2, 0.0f);
+    filterImpulse_.assign(kFilterLength, 0.0f);
+
+    const auto partitionDataSize =
+        static_cast<size_t>(numPartitions()) * static_cast<size_t>(spectrumSize());
+    for (auto& slot : filterSlots_)
+        slot.assign(partitionDataSize, 0.0f);
+    previousFilterPartitions_.assign(partitionDataSize, 0.0f);
+    activeFilterSlot_.store(0, std::memory_order_relaxed);
+    pendingFilterSlot_.store(-1, std::memory_order_relaxed);
+    for (int slot = 0; slot < kFilterSlotCount; ++slot)
+    {
+        filterSlotStates_[slot].store(
+            slot == 0 ? kFilterSlotActive : kFilterSlotFree,
+            std::memory_order_relaxed);
+    }
+    filterTransitionBlock_ = kFilterTransitionBlocks;
+
     for (int ch = 0; ch < kMaxChannels; ++ch)
     {
         inputAccum_[ch].assign(blockSize_, 0.0f);
         overlap_[ch].assign(blockSize_, 0.0f);
+        inputSpectrumHistory_[ch].assign(partitionDataSize, 0.0f);
         outputQueue_[ch].assign(queueSize(), 0.0f);
     }
 }
 
 void FftEq::prepare(double sampleRate)
 {
+    const std::scoped_lock lock(filterBuildMutex_);
     sampleRate_ = sampleRate;
     reset();
     rebuildFilter();
@@ -66,12 +99,15 @@ void FftEq::reset()
         std::fill(inputAccum_[ch].begin(), inputAccum_[ch].end(), 0.0f);
         accumPos_[ch] = 0;
         std::fill(overlap_[ch].begin(), overlap_[ch].end(), 0.0f);
+        std::fill(inputSpectrumHistory_[ch].begin(), inputSpectrumHistory_[ch].end(), 0.0f);
+        spectrumHistoryWritePos_[ch] = 0;
         std::fill(outputQueue_[ch].begin(), outputQueue_[ch].end(), 0.0f);
         queueReadPos_[ch] = 0;
         queueWritePos_[ch] = blockSize_; // pre-fill blockSize_ zeros for latency
         queueCount_[ch] = blockSize_;
     }
     std::fill(workBuf_.begin(), workBuf_.end(), 0.0f);
+    hasProcessedBlocks_ = false;
 }
 
 void FftEq::setGains(std::span<const float, eq_core::kNumBands> gainsDb)
@@ -89,149 +125,215 @@ void FftEq::setGains(std::span<const float, eq_core::kNumBands> gainsDb)
 
     for (int i = 0; i < eq_core::kNumBands; ++i)
         pendingGains_[i].store(gainsDb[i], std::memory_order_relaxed);
-    pendingGainsSequence_.store(sequence + 2, std::memory_order_release);
+    const auto publishedSequence = sequence + 2;
+    pendingGainsSequence_.store(publishedSequence, std::memory_order_release);
+
+    const std::scoped_lock lock(filterBuildMutex_);
+    if (pendingGainsSequence_.load(std::memory_order_acquire) != publishedSequence)
+        return;
+
+    int buildSlot = -1;
+    for (int slot = 0; slot < kFilterSlotCount; ++slot)
+    {
+        int expectedState = kFilterSlotFree;
+        if (filterSlotStates_[slot].compare_exchange_strong(
+                expectedState,
+                kFilterSlotBuilding,
+                std::memory_order_acq_rel,
+                std::memory_order_acquire))
+        {
+            buildSlot = slot;
+            break;
+        }
+    }
+    jassert(buildSlot >= 0);
+    if (buildSlot < 0)
+        return;
+
+    buildFilterPartitions(gainsDb, filterSlots_[buildSlot]);
+    if (pendingGainsSequence_.load(std::memory_order_acquire) != publishedSequence)
+    {
+        filterSlotStates_[buildSlot].store(kFilterSlotFree, std::memory_order_release);
+        return;
+    }
+
+    filterSlotStates_[buildSlot].store(kFilterSlotPending, std::memory_order_release);
+    const int replacedPendingSlot =
+        pendingFilterSlot_.exchange(buildSlot, std::memory_order_acq_rel);
+    if (replacedPendingSlot >= 0)
+    {
+        filterSlotStates_[replacedPendingSlot].store(
+            kFilterSlotFree,
+            std::memory_order_release);
+    }
 }
 
 bool FftEq::rebuildFilter()
 {
-    const auto sequenceBefore = pendingGainsSequence_.load(std::memory_order_acquire);
-    if ((sequenceBefore & 1U) != 0U)
-        return false;
-
     std::array<float, eq_core::kNumBands> gains;
-    for (int i = 0; i < eq_core::kNumBands; ++i)
-        gains[i] = pendingGains_[i].load(std::memory_order_relaxed);
-
-    const auto sequenceAfter = pendingGainsSequence_.load(std::memory_order_acquire);
-    if (sequenceBefore != sequenceAfter)
-        return false;
-
-    const float binWidth = static_cast<float>(sampleRate_) / static_cast<float>(fftSize());
-    const auto& isoFreqs = eq_core::kIsoFrequencies;
-
-    const int nb = numBins();
-    for (int k = 0; k < nb; ++k)
+    for (;;)
     {
-        float freq = static_cast<float>(k) * binWidth;
-
-        if (freq < isoFreqs[0] || freq > isoFreqs[30])
-        {
-            H_[k] = 1.0f;
+        const auto sequenceBefore = pendingGainsSequence_.load(std::memory_order_acquire);
+        if ((sequenceBefore & 1U) != 0U)
             continue;
-        }
 
-        int lower = 0;
-        for (int i = 0; i < 30; ++i)
-        {
-            if (freq >= isoFreqs[i] && freq <= isoFreqs[i + 1])
-            {
-                lower = i;
-                break;
-            }
-        }
+        for (int i = 0; i < eq_core::kNumBands; ++i)
+            gains[i] = pendingGains_[i].load(std::memory_order_relaxed);
 
-        float logFreq = std::log(freq);
-        float logF1 = std::log(isoFreqs[lower]);
-        float logF2 = std::log(isoFreqs[lower + 1]);
-        float t = (logFreq - logF1) / (logF2 - logF1);
-        float gainDb = gains[lower] + t * (gains[lower + 1] - gains[lower]);
-
-        H_[k] = std::pow(10.0f, gainDb / 20.0f);
+        if (sequenceBefore == pendingGainsSequence_.load(std::memory_order_acquire))
+            break;
     }
 
-    // Convert zero-phase H_ to minimum-phase via complex cepstrum so the IR is causal.
-    // Zero-phase (real) H causes OLA aliasing because its symmetric IR has a large anti-causal
-    // half that wraps around in the circular convolution and corrupts block boundaries.
-    //
-    // Algorithm:
-    //   1. c[n] = IFFT(log|H[k]|)              — real cepstrum (JUCE IFFT fills conjugate)
-    //   2. c_causal = causal window: keep c[0..N/2], zero c[N/2+1..N-1]
-    //   3. C_min[k] = FFT(c_causal)             — complex: Re=log-mag, Im=min-phase
-    //   4. H_min[k] = exp(C_min[k])             — complex minimum-phase filter
-
-    const int N = fftSize();
-    // nb already declared above
-
-    // Step 1: write log|H| as complex interleaved input for IFFT
-    // performRealOnlyInverseTransform reads only the first (N/2+1) complex numbers [0..N/2]
-    // and fills conjugate symmetry internally.
-    for (int k = 0; k < nb; ++k)
+    buildFilterPartitions(gains, filterSlots_[0]);
+    previousFilterPartitions_ = filterSlots_[0];
+    activeFilterSlot_.store(0, std::memory_order_release);
+    pendingFilterSlot_.store(-1, std::memory_order_release);
+    for (int slot = 0; slot < kFilterSlotCount; ++slot)
     {
-        workBuf_[2 * k]     = std::log(H_[k]); // Re = log magnitude
-        workBuf_[2 * k + 1] = 0.0f;            // Im = 0 (real spectrum)
+        filterSlotStates_[slot].store(
+            slot == 0 ? kFilterSlotActive : kFilterSlotFree,
+            std::memory_order_release);
     }
-
-    // Step 2: IFFT → real cepstrum c[n] in workBuf_[0..N-1]
-    fft_->performRealOnlyInverseTransform(workBuf_.data());
-
-    // Step 3: causal windowing — double c[1..N/2-1], leave c[0] and c[N/2], zero the rest
-    for (int n = 1; n < N / 2; ++n)
-        workBuf_[n] *= 2.0f;
-    std::fill(workBuf_.begin() + N / 2 + 1, workBuf_.begin() + N, 0.0f);
-    std::fill(workBuf_.begin() + N, workBuf_.end(), 0.0f); // clear scratch space
-
-    // Step 4: forward FFT of causal cepstrum
-    fft_->performRealOnlyForwardTransform(workBuf_.data());
-
-    // Step 5: H_min[k] = exp(Re[k] + j*Im[k])
-    for (int k = 0; k < nb; ++k)
-    {
-        const float logMag = workBuf_[2 * k];
-        const float phase  = workBuf_[2 * k + 1];
-        const float mag    = std::exp(logMag);
-        H_re_[k] = mag * std::cos(phase);
-        H_im_[k] = mag * std::sin(phase);
-    }
-
-    appliedGainsSequence_ = sequenceAfter;
+    filterTransitionBlock_ = kFilterTransitionBlocks;
     return true;
 }
 
-void FftEq::processInternalBlock(int channel)
+void FftEq::buildFilterPartitions(
+    std::span<const float, eq_core::kNumBands> gainsDb,
+    std::vector<float>& destination)
 {
-    // Pick up gain changes at OLA block boundary (channel 0 only — both channels share H_)
-    if (channel == 0
-        && pendingGainsSequence_.load(std::memory_order_acquire) != appliedGainsSequence_)
-        rebuildFilter();
+    std::fill(filterDesignWorkBuf_.begin(), filterDesignWorkBuf_.end(), 0.0f);
+    const auto& isoFrequencies = eq_core::kIsoFrequencies;
+    const int designBins = kFilterLength / 2 + 1;
+    const float binWidth = static_cast<float>(sampleRate_) / static_cast<float>(kFilterLength);
 
+    for (int bin = 0; bin < designBins; ++bin)
+    {
+        const float frequency = static_cast<float>(bin) * binWidth;
+        float gainDb = gainsDb.front();
+        if (frequency >= isoFrequencies.back())
+        {
+            gainDb = gainsDb.back();
+        }
+        else if (frequency > isoFrequencies.front())
+        {
+            const auto upper = std::upper_bound(
+                isoFrequencies.begin(), isoFrequencies.end(), frequency);
+            const auto upperIndex = static_cast<int>(std::distance(isoFrequencies.begin(), upper));
+            const int lowerIndex = upperIndex - 1;
+            const float logFrequency = std::log(frequency);
+            const float logLower = std::log(isoFrequencies[lowerIndex]);
+            const float logUpper = std::log(isoFrequencies[upperIndex]);
+            const float interpolation = (logFrequency - logLower) / (logUpper - logLower);
+            gainDb = gainsDb[lowerIndex]
+                   + interpolation * (gainsDb[upperIndex] - gainsDb[lowerIndex]);
+        }
+
+        filterDesignWorkBuf_[2 * bin] =
+            std::log(std::pow(10.0f, gainDb / 20.0f));
+    }
+
+    filterDesignFft_->performRealOnlyInverseTransform(filterDesignWorkBuf_.data());
+    for (int sample = 1; sample < kFilterLength / 2; ++sample)
+        filterDesignWorkBuf_[sample] *= 2.0f;
+    std::fill(
+        filterDesignWorkBuf_.begin() + kFilterLength / 2 + 1,
+        filterDesignWorkBuf_.end(),
+        0.0f);
+    filterDesignFft_->performRealOnlyForwardTransform(filterDesignWorkBuf_.data());
+
+    for (int bin = 0; bin < designBins; ++bin)
+    {
+        const float logMagnitude = filterDesignWorkBuf_[2 * bin];
+        const float phase = filterDesignWorkBuf_[2 * bin + 1];
+        const float magnitude = std::exp(logMagnitude);
+        filterDesignWorkBuf_[2 * bin] = magnitude * std::cos(phase);
+        filterDesignWorkBuf_[2 * bin + 1] = magnitude * std::sin(phase);
+    }
+    filterDesignFft_->performRealOnlyInverseTransform(filterDesignWorkBuf_.data());
+    std::copy_n(filterDesignWorkBuf_.begin(), kFilterLength, filterImpulse_.begin());
+
+    std::fill(destination.begin(), destination.end(), 0.0f);
+    for (int partition = 0; partition < numPartitions(); ++partition)
+    {
+        std::fill(filterPartitionWorkBuf_.begin(), filterPartitionWorkBuf_.end(), 0.0f);
+        const int impulseOffset = partition * blockSize_;
+        const int samplesInPartition = std::min(blockSize_, kFilterLength - impulseOffset);
+        std::copy_n(
+            filterImpulse_.begin() + impulseOffset,
+            samplesInPartition,
+            filterPartitionWorkBuf_.begin());
+        filterPartitionFft_->performRealOnlyForwardTransform(filterPartitionWorkBuf_.data());
+        std::copy_n(
+            filterPartitionWorkBuf_.begin(),
+            spectrumSize(),
+            destination.begin() + static_cast<size_t>(partition) * spectrumSize());
+    }
+}
+
+void FftEq::processInternalBlock(int channel, float filterMix)
+{
     const int bs = blockSize_;
     const int fs = fftSize();
     const int nb = numBins();
     const int qs = queueSize();
+    const int spectrumValues = spectrumSize();
+    const int historyWritePos = spectrumHistoryWritePos_[channel];
+    const auto& activeFilter =
+        filterSlots_[activeFilterSlot_.load(std::memory_order_relaxed)];
 
-    // 1. Copy accumulator into work buffer; zero-pad to fftSize
     std::copy(inputAccum_[channel].begin(), inputAccum_[channel].end(), workBuf_.begin());
     std::fill(workBuf_.begin() + bs, workBuf_.begin() + fs, 0.0f);
-
-    // 2. Forward FFT — output: complex interleaved in workBuf_[0..2*fftSize-1]
+    std::fill(workBuf_.begin() + fs, workBuf_.end(), 0.0f);
     fft_->performRealOnlyForwardTransform(workBuf_.data());
 
-    // 3. Apply minimum-phase filter H_min[k] to each complex bin
-    for (int k = 0; k < nb; ++k)
+    auto* currentInputSpectrum = inputSpectrumHistory_[channel].data()
+                               + static_cast<size_t>(historyWritePos) * spectrumValues;
+    std::copy_n(workBuf_.begin(), spectrumValues, currentInputSpectrum);
+    std::fill(workBuf_.begin(), workBuf_.end(), 0.0f);
+
+    for (int partition = 0; partition < numPartitions(); ++partition)
     {
-        const float re = workBuf_[2 * k];
-        const float im = workBuf_[2 * k + 1];
-        workBuf_[2 * k]     = re * H_re_[k] - im * H_im_[k];
-        workBuf_[2 * k + 1] = re * H_im_[k] + im * H_re_[k];
+        const int historyIndex =
+            (historyWritePos - partition + numPartitions()) % numPartitions();
+        const auto* inputSpectrum = inputSpectrumHistory_[channel].data()
+                                  + static_cast<size_t>(historyIndex) * spectrumValues;
+        const auto* targetFilter = activeFilter.data()
+                                 + static_cast<size_t>(partition) * spectrumValues;
+        const auto* previousFilter = previousFilterPartitions_.data()
+                                   + static_cast<size_t>(partition) * spectrumValues;
+
+        for (int bin = 0; bin < nb; ++bin)
+        {
+            const int realIndex = 2 * bin;
+            const int imaginaryIndex = realIndex + 1;
+            const float filterReal = previousFilter[realIndex]
+                                   + filterMix * (targetFilter[realIndex] - previousFilter[realIndex]);
+            const float filterImaginary = previousFilter[imaginaryIndex]
+                                        + filterMix
+                                            * (targetFilter[imaginaryIndex]
+                                               - previousFilter[imaginaryIndex]);
+            const float inputReal = inputSpectrum[realIndex];
+            const float inputImaginary = inputSpectrum[imaginaryIndex];
+            workBuf_[realIndex] +=
+                inputReal * filterReal - inputImaginary * filterImaginary;
+            workBuf_[imaginaryIndex] +=
+                inputReal * filterImaginary + inputImaginary * filterReal;
+        }
     }
 
-    // 4. Inverse FFT — real output in workBuf_[0..fftSize-1]
     fft_->performRealOnlyInverseTransform(workBuf_.data());
-
-    // 5. OLA: output[0..bs-1] = IFFT_result[0..bs-1] + overlap_[0..bs-1]
     for (int i = 0; i < bs; ++i)
         workBuf_[i] += overlap_[channel][i];
-
-    // 6. Save new overlap from IFFT tail
     std::copy(workBuf_.begin() + bs, workBuf_.begin() + fs, overlap_[channel].begin());
 
-    // 7. Enqueue the bs output samples
     for (int i = 0; i < bs; ++i)
     {
         outputQueue_[channel][queueWritePos_[channel]] = workBuf_[i];
         queueWritePos_[channel] = (queueWritePos_[channel] + 1) % qs;
         ++queueCount_[channel];
     }
+    spectrumHistoryWritePos_[channel] = (historyWritePos + 1) % numPartitions();
 }
 
 void FftEq::process(juce::AudioBuffer<float>& buffer)
@@ -241,16 +343,19 @@ void FftEq::process(juce::AudioBuffer<float>& buffer)
     const int bs = blockSize_;
     const int qs = queueSize();
 
-    for (int ch = 0; ch < numChannels; ++ch)
-    {
-        float* data = buffer.getWritePointer(ch);
+    if (numChannels == 0)
+        return;
 
-        // Accumulate input and process complete OLA blocks
-        int pos = 0;
-        while (pos < numSamples)
+    int pos = 0;
+    while (pos < numSamples)
+    {
+        const int space = bs - accumPos_[0];
+        const int toCopy = std::min(space, numSamples - pos);
+
+        for (int ch = 0; ch < numChannels; ++ch)
         {
-            const int space = bs - accumPos_[ch];
-            const int toCopy = std::min(space, numSamples - pos);
+            jassert(accumPos_[ch] == accumPos_[0]);
+            float* data = buffer.getWritePointer(ch);
 
             std::copy(data + pos, data + pos + toCopy, inputAccum_[ch].data() + accumPos_[ch]);
             for (int i = 0; i < toCopy; ++i)
@@ -261,16 +366,63 @@ void FftEq::process(juce::AudioBuffer<float>& buffer)
                 --queueCount_[ch];
             }
             accumPos_[ch] += toCopy;
-            pos += toCopy;
+        }
+        pos += toCopy;
 
-            if (accumPos_[ch] == bs)
+        if (accumPos_[0] == bs)
+        {
+            const int newFilterSlot =
+                pendingFilterSlot_.exchange(-1, std::memory_order_acq_rel);
+            if (newFilterSlot >= 0)
+            {
+                const int oldFilterSlot = activeFilterSlot_.load(std::memory_order_acquire);
+                if (hasProcessedBlocks_)
+                {
+                    const float currentMix = std::min(
+                        1.0f,
+                        static_cast<float>(filterTransitionBlock_)
+                            / static_cast<float>(kFilterTransitionBlocks));
+                    const auto& oldTarget = filterSlots_[oldFilterSlot];
+                    for (size_t i = 0; i < oldTarget.size(); ++i)
+                    {
+                        previousFilterPartitions_[i] +=
+                            currentMix * (oldTarget[i] - previousFilterPartitions_[i]);
+                    }
+                    filterTransitionBlock_ = 0;
+                }
+                else
+                {
+                    std::copy(
+                        filterSlots_[newFilterSlot].begin(),
+                        filterSlots_[newFilterSlot].end(),
+                        previousFilterPartitions_.begin());
+                    filterTransitionBlock_ = kFilterTransitionBlocks;
+                }
+
+                activeFilterSlot_.store(newFilterSlot, std::memory_order_release);
+                filterSlotStates_[newFilterSlot].store(
+                    kFilterSlotActive,
+                    std::memory_order_release);
+                filterSlotStates_[oldFilterSlot].store(
+                    kFilterSlotFree,
+                    std::memory_order_release);
+            }
+
+            const float filterMix = std::min(
+                1.0f,
+                static_cast<float>(filterTransitionBlock_ + 1)
+                    / static_cast<float>(kFilterTransitionBlocks));
+            for (int ch = 0; ch < numChannels; ++ch)
             {
                 jassert(queueCount_[ch] + bs <= qs);
-                processInternalBlock(ch);
+                processInternalBlock(ch, filterMix);
                 accumPos_[ch] = 0;
             }
+            filterTransitionBlock_ = std::min(
+                filterTransitionBlock_ + 1,
+                kFilterTransitionBlocks);
+            hasProcessedBlocks_ = true;
         }
-
     }
 }
 
