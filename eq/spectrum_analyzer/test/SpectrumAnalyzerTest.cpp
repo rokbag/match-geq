@@ -8,6 +8,48 @@
 
 using namespace spectrum_analyzer;
 
+TEST(SpectrumAnalyzerTest, IncompleteWindowHasNoSpectrum)
+{
+    constexpr int fftSize = 65536;
+    SpectrumAnalyzer analyzer(fftSize);
+    for (const double sampleRate : {44100.0, 48000.0, 96000.0})
+    {
+        for (const int length : {0, 1, fftSize - 1, static_cast<int>(sampleRate)})
+        {
+            if (length >= fftSize) continue;
+            const auto result = analyzer.analyze(std::vector<float>(length, 0.5f), sampleRate);
+            EXPECT_TRUE(result.magnitudeDb.empty()) << length << " samples at " << sampleRate;
+        }
+    }
+}
+
+TEST(SpectrumAnalyzerTest, CompleteSilentWindowHasNoiseFloor)
+{
+    SpectrumAnalyzer analyzer(65536);
+    for (const int length : {65536, 65537})
+    {
+        const auto result = analyzer.analyze(std::vector<float>(length, 0.0f), 48000.0);
+        ASSERT_EQ(result.magnitudeDb.size(), 32769);
+        for (const auto db : result.magnitudeDb)
+            EXPECT_FLOAT_EQ(db, -200.0f);
+    }
+}
+
+TEST(SpectrumAnalyzerTest, IncompleteTrailingWindowIsExcluded)
+{
+    SpectrumAnalyzer analyzer(65536);
+    std::vector<float> audio(65536, 0.25f);
+    const auto complete = analyzer.analyze(audio, 96000.0);
+    audio.push_back(1.0f);
+    EXPECT_EQ(analyzer.analyze(audio, 96000.0).magnitudeDb, complete.magnitudeDb);
+}
+
+TEST(SpectrumAnalyzerTest, AverageRejectsMissingSpectrum)
+{
+    const std::array<SpectrumData, 1> spectra{};
+    EXPECT_TRUE(SpectrumAnalyzer::average(spectra).magnitudeDb.empty());
+}
+
 TEST(SpectrumAnalyzerTest, OutputHasCorrectBinCount)
 {
     SpectrumAnalyzer analyzer(4096);

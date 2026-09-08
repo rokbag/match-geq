@@ -27,7 +27,7 @@ ControlBar::ControlBar(eq_core::IEqModel& model) : model_(model)
     {
         if (onRangeToggled) onRangeToggled();
     };
-    rangeButton_.setTooltip("Toggle 6 / 12 dB range");
+    rangeButton_.setTooltip("Toggle 6 / 12 dB correction limit. The display expands to preserve existing gains.");
     addAndMakeVisible(rangeButton_);
 
     titleLabel_.setFont(juce::FontOptions(16.0f, juce::Font::bold));

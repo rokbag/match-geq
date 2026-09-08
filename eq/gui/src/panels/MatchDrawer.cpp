@@ -40,7 +40,8 @@ MatchDrawer::MatchDrawer(
     addAndMakeVisible(capTitleLabel_);
 
     learnButton_.onClick = [this]() { controller_.toggleLearn(); };
-    learnButton_.setTooltip("Start / stop capturing audio for analysis");
+    learnButton_.setTooltip(
+        "Start / stop capture. Minimum 65536 samples (1.49s at 44.1kHz); silence cannot be matched.");
     addAndMakeVisible(learnButton_);
 
     statusLabel_.setFont(juce::FontOptions(11.0f));
@@ -75,10 +76,7 @@ MatchDrawer::MatchDrawer(
     addAndMakeVisible(irSizeCombo_);
 
     // --- Restore state ---
-    for (const auto& name : status_.getReferenceFileNames())
-        refFileNames_.add(juce::String(name));
-    updateRefTitle();
-    rebuildRefFileRows();
+    syncReferenceFiles();
 
     // --- Callbacks ---
     updateStatusLabel();
@@ -94,6 +92,7 @@ MatchDrawer::MatchDrawer(
                 {
                     if (safeThis)
                     {
+                        safeThis->syncReferenceFiles();
                         safeThis->updateStatusLabel();
                         safeThis->updateLearnButton();
                     }
@@ -108,11 +107,25 @@ MatchDrawer::~MatchDrawer()
 
 void MatchDrawer::updateRefTitle()
 {
+    refTitleLabel_.setTooltip("Up to five reference files. Each needs at least 65536 samples of non-silent audio.");
     int n = refFileNames_.size();
     if (n == 0)
         refTitleLabel_.setText("REFERENCE FILES", juce::dontSendNotification);
     else
-        refTitleLabel_.setText("REFERENCE FILES (" + juce::String(n) + ")", juce::dontSendNotification);
+        refTitleLabel_.setText("REFERENCE FILES (" + juce::String(n) + "/5)", juce::dontSendNotification);
+}
+
+void MatchDrawer::syncReferenceFiles()
+{
+    juce::StringArray names;
+    for (const auto& name : status_.getReferenceFileNames())
+        names.add(juce::String(name));
+    if (names == refFileNames_) return;
+    refFileNames_ = std::move(names);
+    updateRefTitle();
+    rebuildRefFileRows();
+    resized();
+    repaint();
 }
 
 void MatchDrawer::rebuildRefFileRows()
@@ -159,17 +172,21 @@ void MatchDrawer::removeRefFile(int index)
 {
     if (index < 0 || index >= refFileNames_.size()) return;
     controller_.removeReferenceFile(index);
-    refFileNames_.remove(index);
-    updateRefTitle();
-    rebuildRefFileRows();
-    resized();
-    repaint();
+    syncReferenceFiles();
 }
 
 void MatchDrawer::updateStatusLabel()
 {
     using State = eq_core::IMatchingStatus::State;
-    switch (status_.getState())
+    const auto state = status_.getState();
+    applyButton_.setEnabled(state == State::Ready);
+    analyzeRefsButton_.setEnabled(
+        status_.getReferenceFileCount() > 0 && state != State::Learning && state != State::Analyzing);
+    statusLabel_.setTooltip(
+        state == State::Error ? "Capture and every reference need at least 65536 samples of non-silent audio. Check "
+                                "short, silent or unreadable files, then analyze again."
+                              : "");
+    switch (state)
     {
         case State::Idle:
             statusLabel_.setText("Idle", juce::dontSendNotification);
@@ -188,7 +205,7 @@ void MatchDrawer::updateStatusLabel()
             statusLabel_.setText("Ready", juce::dontSendNotification);
             break;
         case State::Error:
-            statusLabel_.setText("Error", juce::dontSendNotification);
+            statusLabel_.setText("Check audio", juce::dontSendNotification);
             break;
     }
 }
@@ -343,8 +360,12 @@ void MatchDrawer::resized()
     }
 }
 
-void MatchDrawer::setInitialIrSize(int size)
+void MatchDrawer::setInitialIrSize(int size, bool pending)
 {
+    irSizeLabel_.setText(pending ? "IR*:" : "IR:", juce::dontSendNotification);
+    irSizeCombo_.setTooltip(
+        pending ? "IR change pending: stop playback or reprepare the plugin to apply the new latency."
+                : "IR partition size and latency in samples; not automatable during playback.");
     for (int i = 0; i < 5; ++i)
     {
         if (kIrSizes[i] == size)
@@ -386,20 +407,27 @@ void MatchDrawer::filesDropped(const juce::StringArray& files, int, int)
     isDragActive_ = false;
     setMouseCursor(juce::MouseCursor::NormalCursor);
 
+    bool rejected = false;
     for (const auto& f : files)
     {
         auto file = juce::File(f);
         auto ext = file.getFileExtension().toLowerCase();
         if (ext == ".wav" || ext == ".aiff" || ext == ".aif" || ext == ".flac")
         {
+            const int previousCount = status_.getReferenceFileCount();
             controller_.addReferenceFile(file.getFullPathName().toStdString());
-            refFileNames_.add(file.getFileName());
+            rejected = rejected || status_.getReferenceFileCount() == previousCount;
         }
     }
 
-    updateRefTitle();
-    rebuildRefFileRows();
-    resized();
+    syncReferenceFiles();
+    updateStatusLabel();
+    if (rejected)
+    {
+        refTitleLabel_.setText("REFERENCE FILES (5/5 - LIMIT)", juce::dontSendNotification);
+        refTitleLabel_.setTooltip(
+            "Maximum five reference files. Extra files were not added; remove a file to make room.");
+    }
     repaint();
 }
 

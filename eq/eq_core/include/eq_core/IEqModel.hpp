@@ -17,6 +17,10 @@ class IEqModel
 
     using SubscriberId = int;
     static constexpr SubscriberId NoSubscriber = -1;
+    static constexpr int StrengthControl = 31;
+    static constexpr int FreqLowControl = 32;
+    static constexpr int FreqHighControl = 33;
+    static constexpr int BypassControl = 34;
 
     virtual ~IEqModel() = default;
 
@@ -38,6 +42,10 @@ class IEqModel
     virtual bool isBypassed() const = 0;
 
     virtual void resetAllBands() = 0;
+
+    // Controls 0..30 are band gains; the remaining controls are named above.
+    virtual void beginGesture(int control) = 0;
+    virtual void endGesture(int control) = 0;
 
     virtual SubscriberId registerBandChangedCallback(BandCallback cb) = 0;
     virtual SubscriberId registerAllBandsChangedCallback(AllBandsCallback cb) = 0;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "HostParameterModel.hpp"
+
 #include "audio_capture/AudioCapture.hpp"
 #include "eq_core/EqModel.hpp"
 #include "eq_core/IMatchingController.hpp"
@@ -32,6 +34,7 @@ public:
     bool isBusesLayoutSupported(const BusesLayout&) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    juce::AudioProcessorParameter* getBypassParameter() const override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -60,18 +63,24 @@ public:
 
     void setIrSize(int newBlockSize);
     int getIrSize() const { return irSize_.load(std::memory_order_acquire); }
+    int getActiveIrSize() const { return activeIrSize_.load(std::memory_order_acquire); }
     float getMaxCorrectionDb() const { return maxCorrectionDb_.load(std::memory_order_acquire); }
 
     // Getters for editor
     eq_core::IEqModel& getEqModel();
     eq_core::IMatchingStatus& getMatchingStatus();
     eq_core::IMatchingController& getMatchingController();
-    juce::AudioParameterFloat& getOutputGainParam() { return *outputGainParam_; }
+    juce::AudioParameterFloat& getOutputGainParam() { return eqModel_.outputGain(); }
+    void refreshEditorState(); // Message thread only; host automation never calls GUI listeners.
 
 private:
     void analyzeCapture(); // called automatically when LEARN stops
     void processAudio(juce::AudioBuffer<float>& buffer, bool hostBypassed);
     void prepareDryDelay();
+    void synchronizeFilter(); // Caller holds dspControlMutex_; never on the realtime callback.
+    void applyIrSize(int size);
+    void applyPendingIrSize();
+    void runParameterWorker(std::stop_token);
 
     enum class AnalysisKind
     {
@@ -108,6 +117,8 @@ private:
         bool hasRefSpectrum() const override;
         void onStatusChanged(StatusCallback cb) override;
 
+        std::optional<std::array<float, eq_core::kNumBands>> correctionForRevision(std::uint64_t revision) const;
+
         void beginRevision(std::uint64_t revision, State state);
         bool publishAnalysis(
             std::uint64_t revision,
@@ -130,10 +141,8 @@ private:
         std::vector<StatusCallback> callbacks_;
     };
 
-    juce::AudioParameterFloat* outputGainParam_ = nullptr;
-
     // --- Owned components ---
-    eq_core::EqModel eqModel_;
+    matchgeq::HostParameterModel eqModel_;
     fft_eq::FftEq fftEq_;
     audio_capture::AudioCapture audioCapture_;
     file_loader::AudioFileLoader fileLoader_;
@@ -146,12 +155,20 @@ private:
     MatchingStatus matchingStatus_;
     std::vector<std::filesystem::path> referenceFiles_;
     std::shared_ptr<const std::vector<float>> capturedAudio_;
+    double capturedSampleRate_ = 0.0; // Protected by analysisMutex_; belongs to capturedAudio_.
     std::shared_ptr<const spectrum_analyzer::SpectrumData> capturedSpectrum_;
     std::shared_ptr<const spectrum_analyzer::SpectrumData> refSpectrum_;
 
     std::atomic<int> irSize_{fft_eq::FftEq::kDefaultBlockSize};
+    std::atomic<int> activeIrSize_{fft_eq::FftEq::kDefaultBlockSize};
     std::atomic<float> maxCorrectionDb_{6.0f};
-    std::atomic<bool> bypassed_{false};
+    std::atomic<bool> prepared_{false};
+    std::atomic<bool> transportKnown_{false};
+    std::atomic<bool> transportPlaying_{false};
+    juce::SmoothedValue<float> outputGainSmoother_;
+    std::mutex dspControlMutex_;
+    std::array<float, eq_core::kNumBands> designedGains_{};
+    bool hasDesignedGains_ = false;
     std::vector<float> monoMixBuffer_{1, 0.0f};
     std::array<std::vector<float>, fft_eq::FftEq::kMaxChannels> dryDelay_;
     juce::AudioBuffer<float> delayedDryScratch_{fft_eq::FftEq::kMaxChannels, 1};
@@ -162,8 +179,13 @@ private:
 
     // Thread ownership:
     // - the audio callback owns FftEq's mutable DSP state, monoMixBuffer_,
-    //   dryDelay_, delayedDryScratch_, dryDelayWritePos_, and bypassMix_;
-    //   setIrSize reconfigures FftEq only while holding the callback lock;
+    //   dryDelay_, delayedDryScratch_, dryDelayWritePos_, bypassMix_, and outputGainSmoother_;
+    // - dspControlMutex_ serializes filter design, prepare, IR changes, and recall;
+    //   realtime processAudio never takes it; offline rendering may design synchronously;
+    // - IR reconfiguration takes the callback lock before dspControlMutex_;
+    //   parameterWorker_ designs filters and applies deferred IR only when transport is stopped;
+    // - host parameters own sound settings; EqModel inside the adapter is only a message-thread
+    //   presentation cache, refreshed while an editor exists;
     // - controller/message-thread calls replace immutable analysis inputs;
     // - analysisWorker_ alone uses the analyzer/loader/engine and publishes results;
     // - analysisMutex_ protects the input/result snapshots and job revision;
@@ -174,4 +196,5 @@ private:
     std::uint64_t nextAnalysisRevision_ = 0;
     std::uint64_t currentAnalysisRevision_ = 0;
     std::jthread analysisWorker_;
+    std::jthread parameterWorker_;
 };

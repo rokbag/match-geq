@@ -17,6 +17,8 @@ public:
     float getYForGain(float gainDb) const;
 
     std::function<void(float gainDb)> onGainChanged;
+    std::function<void()> onGestureStarted;
+    std::function<void()> onGestureEnded;
 
     void resized() override;
 

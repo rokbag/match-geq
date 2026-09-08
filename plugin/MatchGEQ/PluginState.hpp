@@ -1,0 +1,30 @@
+#pragma once
+
+#include "HostParameterModel.hpp"
+#include "spectrum_analyzer/SpectrumData.hpp"
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace matchgeq
+{
+
+struct PluginState
+{
+    HostParameterModel::Values parameters{};
+    int irSize = 4096;
+    float correctionLimitDb = 6.0f;
+    float capturedDuration = 0.0f;
+    bool analysisFailed = false;
+    std::vector<std::filesystem::path> referenceFiles;
+    std::shared_ptr<const spectrum_analyzer::SpectrumData> capturedSpectrum;
+    std::shared_ptr<const spectrum_analyzer::SpectrumData> referenceSpectrum;
+    std::optional<std::array<float, eq_core::kNumBands>> correction;
+};
+
+std::unique_ptr<juce::XmlElement> serializeState(const PluginState&);
+std::optional<PluginState> parseState(const juce::XmlElement&);
+
+} // namespace matchgeq

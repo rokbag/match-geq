@@ -37,7 +37,7 @@ public:
 
     std::function<void(int irSize)> onIrSizeChanged;
 
-    void setInitialIrSize(int size);
+    void setInitialIrSize(int size, bool pending = false);
     void setDisplayRange(float maxDb);
 
 private:
@@ -59,6 +59,7 @@ private:
     std::unique_ptr<juce::SliderParameterAttachment> outputGainAttachment_;
     juce::ComponentAnimator animator_;
     bool drawerVisible_ = false;
+    float correctionLimitDb_ = 6.0f;
     juce::TooltipWindow tooltipWindow_{this, 700};
 };
 

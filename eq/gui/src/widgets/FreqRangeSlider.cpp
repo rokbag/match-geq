@@ -89,6 +89,7 @@ void FreqRangeSlider::mouseDown(const juce::MouseEvent& e)
     else
         dragging_ = DragTarget::None;
 
+    if (dragging_ != DragTarget::None && onGestureStarted) onGestureStarted(dragging_ == DragTarget::Low);
     repaint();
 }
 
@@ -117,6 +118,7 @@ void FreqRangeSlider::mouseDrag(const juce::MouseEvent& e)
 
 void FreqRangeSlider::mouseUp(const juce::MouseEvent&)
 {
+    if (dragging_ != DragTarget::None && onGestureEnded) onGestureEnded(dragging_ == DragTarget::Low);
     dragging_ = DragTarget::None;
     repaint();
 }

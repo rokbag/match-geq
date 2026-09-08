@@ -13,6 +13,8 @@ class FreqRangeSlider : public juce::Component
 public:
     std::function<void(float band)> onLowChanged;
     std::function<void(float band)> onHighChanged;
+    std::function<void(bool low)> onGestureStarted;
+    std::function<void(bool low)> onGestureEnded;
 
     // Sync values from model without firing callbacks.
     void setValues(float low, float high);

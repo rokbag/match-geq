@@ -22,6 +22,14 @@ BandSlider::BandSlider(int bandIndex, float frequency) : bandIndex_(bandIndex)
     {
         if (onGainChanged) onGainChanged(static_cast<float>(slider_.getValue()));
     };
+    slider_.onDragStart = [this]()
+    {
+        if (onGestureStarted) onGestureStarted();
+    };
+    slider_.onDragEnd = [this]()
+    {
+        if (onGestureEnded) onGestureEnded();
+    };
 }
 
 void BandSlider::setGain(float gainDb)

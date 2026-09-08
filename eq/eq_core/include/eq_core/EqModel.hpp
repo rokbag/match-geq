@@ -32,6 +32,8 @@ class EqModel : public IEqModel
     bool isBypassed() const override;
 
     void resetAllBands() override;
+    void beginGesture(int control) override;
+    void endGesture(int control) override;
 
     SubscriberId registerBandChangedCallback(BandCallback cb) override;
     SubscriberId registerAllBandsChangedCallback(AllBandsCallback cb) override;

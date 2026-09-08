@@ -10,6 +10,9 @@ EqModel::EqModel()
     gains_.fill(kDefaultGainDb);
 }
 
+void EqModel::beginGesture(int) {}
+void EqModel::endGesture(int) {}
+
 void EqModel::setBandGain(int bandIndex, float gainDb, SubscriberId excludeSubscriber)
 {
     if (bandIndex < 0 || bandIndex >= kNumBands)

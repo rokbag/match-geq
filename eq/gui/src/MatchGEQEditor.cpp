@@ -51,10 +51,16 @@ MatchGEQEditor::MatchGEQEditor(
     strengthSlider_.setLookAndFeel(lookAndFeel_.get());
     strengthSlider_.onValueChange = [this]()
     { model_.setStrength(static_cast<float>(strengthSlider_.getValue()) / 100.0f); };
+    strengthSlider_.onDragStart = [this]() { model_.beginGesture(eq_core::IEqModel::StrengthControl); };
+    strengthSlider_.onDragEnd = [this]() { model_.endGesture(eq_core::IEqModel::StrengthControl); };
     addAndMakeVisible(strengthSlider_);
 
     freqRangeSlider_->onLowChanged = [this](float band) { model_.setFreqLow(band); };
     freqRangeSlider_->onHighChanged = [this](float band) { model_.setFreqHigh(band); };
+    freqRangeSlider_->onGestureStarted = [this](bool low)
+    { model_.beginGesture(low ? eq_core::IEqModel::FreqLowControl : eq_core::IEqModel::FreqHighControl); };
+    freqRangeSlider_->onGestureEnded = [this](bool low)
+    { model_.endGesture(low ? eq_core::IEqModel::FreqLowControl : eq_core::IEqModel::FreqHighControl); };
 
     // Output gain slider (vertical, -12..+12 dB)
     outputGainSlider_.setSliderStyle(juce::Slider::LinearVertical);
@@ -78,7 +84,7 @@ MatchGEQEditor::MatchGEQEditor(
 
     controlBar_->onRangeToggled = [this]()
     {
-        float newMax = (eqPanel_->getMaxDb() == 6.0f) ? 12.0f : 6.0f;
+        float newMax = (correctionLimitDb_ == 6.0f) ? 12.0f : 6.0f;
         setDisplayRange(newMax);
     };
 
@@ -100,6 +106,7 @@ MatchGEQEditor::MatchGEQEditor(
                     std::array<float, eq_core::kNumBands> gains;
                     for (int i = 0; i < eq_core::kNumBands; ++i)
                         gains[i] = safeThis->model_.getBandGain(i);
+                    safeThis->curveDisplay_->setDisplayRange(safeThis->eqPanel_->getMaxDb());
                     safeThis->curveDisplay_->updateGains(gains);
                 });
         });
@@ -111,6 +118,7 @@ MatchGEQEditor::MatchGEQEditor(
                 [safeThis, gains = std::vector<float>(g.begin(), g.end())]()
                 {
                     if (safeThis == nullptr) return;
+                    safeThis->curveDisplay_->setDisplayRange(safeThis->eqPanel_->getMaxDb());
                     safeThis->curveDisplay_->updateGains(gains);
                 });
         });
@@ -141,13 +149,13 @@ MatchGEQEditor::MatchGEQEditor(
         });
 
     status_.onStatusChanged(
-        [safeThis](eq_core::IMatchingStatus::State state)
+        [safeThis](eq_core::IMatchingStatus::State)
         {
             juce::MessageManager::callAsync(
-                [safeThis, state]()
+                [safeThis]()
                 {
                     if (safeThis == nullptr) return;
-                    if (state == eq_core::IMatchingStatus::State::Ready)
+                    if (safeThis->status_.getState() == eq_core::IMatchingStatus::State::Ready)
                         safeThis->curveDisplay_->updateSuggestedGains(safeThis->status_.getLastCorrection());
                     else
                         safeThis->curveDisplay_->clearSuggestedGains();
@@ -176,16 +184,17 @@ MatchGEQEditor::MatchGEQEditor(
     setSize(1170, 586);
 }
 
-void MatchGEQEditor::setInitialIrSize(int size)
+void MatchGEQEditor::setInitialIrSize(int size, bool pending)
 {
-    matchDrawer_->setInitialIrSize(size);
+    matchDrawer_->setInitialIrSize(size, pending);
 }
 
 void MatchGEQEditor::setDisplayRange(float maxDb)
 {
     const float displayRange = maxDb >= 10.0f ? 12.0f : 6.0f;
+    correctionLimitDb_ = displayRange;
     eqPanel_->setRange(displayRange);
-    curveDisplay_->setDisplayRange(displayRange);
+    curveDisplay_->setDisplayRange(eqPanel_->getMaxDb());
     controller_.setMaxCorrectionDb(displayRange);
     controlBar_->setRangeText(displayRange == 6.0f ? "6 dB" : "12 dB");
 }

@@ -17,6 +17,10 @@ void SpectrumAnalyzer::setFftSize(int fftSize)
 
 SpectrumData SpectrumAnalyzer::analyze(std::span<const float> audioData, double sampleRate) const
 {
+    // Only complete Hann windows are analyzed, including at the end of the recording.
+    // An empty spectrum denotes insufficient data, not a flat 0 dB measurement.
+    if (audioData.size() < static_cast<size_t>(fftSize_)) return {{}, sampleRate, fftSize_};
+
     const int hopSize = fftSize_ / 2; // 50% overlap
     const int numBins = fftSize_ / 2 + 1;
     const int fftOrder = static_cast<int>(std::log2(fftSize_));
@@ -71,6 +75,12 @@ SpectrumData SpectrumAnalyzer::analyze(std::span<const float> audioData, double 
 SpectrumData SpectrumAnalyzer::average(std::span<const SpectrumData> spectra)
 {
     if (spectra.empty()) return {};
+    for (const auto& spectrum : spectra)
+    {
+        if (spectrum.magnitudeDb.empty() || spectrum.magnitudeDb.size() != spectra.front().magnitudeDb.size() ||
+            spectrum.fftSize != spectra.front().fftSize || spectrum.sampleRate != spectra.front().sampleRate)
+            return {};
+    }
 
     auto computeMedian = [](const std::vector<float>& v) -> float
     {

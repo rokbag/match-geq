@@ -29,9 +29,10 @@ public:
 
     std::function<void(int irSize)> onIrSizeChanged;
 
-    void setInitialIrSize(int size);
+    void setInitialIrSize(int size, bool pending = false);
 
 private:
+    void syncReferenceFiles();
     void updateStatusLabel();
     void updateLearnButton();
     void updateRefTitle();

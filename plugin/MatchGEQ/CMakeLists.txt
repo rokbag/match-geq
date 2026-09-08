@@ -16,6 +16,10 @@ target_sources(MatchGEQ
     PRIVATE
         PluginProcessor.hpp
         PluginProcessor.cpp
+        HostParameterModel.hpp
+        HostParameterModel.cpp
+        PluginState.hpp
+        PluginState.cpp
         PluginEditorWrapper.hpp
         PluginEditorWrapper.cpp
 )
