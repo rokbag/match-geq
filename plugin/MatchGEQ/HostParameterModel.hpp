@@ -23,6 +23,7 @@ public:
     explicit HostParameterModel(juce::AudioProcessor&);
     static juce::String parameterId(int index);
     Values values() const;
+    std::size_t subscriberCount() const override;
     void restore(const Values&);
     void refreshPresentation(); // Message thread only; never called by a parameter listener.
     juce::AudioParameterFloat& outputGain() const;
@@ -43,11 +44,11 @@ public:
     void resetAllBands() override;
     void beginGesture(int control) override;
     void endGesture(int control) override;
-    SubscriberId registerBandChangedCallback(BandCallback) override;
-    SubscriberId registerAllBandsChangedCallback(AllBandsCallback) override;
-    SubscriberId registerStrengthChangedCallback(StrengthCallback) override;
-    SubscriberId registerBypassChangedCallback(BypassCallback) override;
-    SubscriberId registerFreqRangeChangedCallback(FreqRangeCallback) override;
+    eq_core::Subscription registerBandChangedCallback(BandCallback) override;
+    eq_core::Subscription registerAllBandsChangedCallback(AllBandsCallback) override;
+    eq_core::Subscription registerStrengthChangedCallback(StrengthCallback) override;
+    eq_core::Subscription registerBypassChangedCallback(BypassCallback) override;
+    eq_core::Subscription registerFreqRangeChangedCallback(FreqRangeCallback) override;
 
 private:
     float value(int index) const;

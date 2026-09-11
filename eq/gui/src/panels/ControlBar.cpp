@@ -40,7 +40,7 @@ ControlBar::ControlBar(eq_core::IEqModel& model) : model_(model)
 
     juce::Component::SafePointer<ControlBar> safeThis(this);
 
-    model_.registerBypassChangedCallback(
+    bypassSubscription_ = model_.registerBypassChangedCallback(
         [safeThis](bool b)
         {
             juce::MessageManager::callAsync(

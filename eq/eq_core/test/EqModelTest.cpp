@@ -53,13 +53,69 @@ TEST_F(EqModelTest, InvalidBandIndexIsIgnored)
     EXPECT_FLOAT_EQ(model.getBandGain(31), 0.0f);
 }
 
+TEST_F(EqModelTest, SubscriptionLifetimeReleasesCallbackAndStopsDelivery)
+{
+    int calls = 0;
+    auto owner = std::make_shared<int>(1);
+    const std::weak_ptr<int> weak = owner;
+    {
+        auto subscription = model.registerBandChangedCallback([owner, &calls](int, float) { ++calls; });
+        owner.reset();
+        EXPECT_EQ(model.subscriberCount(), 1u);
+        model.setBandGain(0, 1.0f);
+        EXPECT_EQ(calls, 1);
+        auto moved = std::move(subscription);
+        EXPECT_EQ(subscription.id(), IEqModel::NoSubscriber);
+        model.setBandGain(0, 2.0f);
+        EXPECT_EQ(calls, 2);
+    }
+    EXPECT_EQ(model.subscriberCount(), 0u);
+    EXPECT_TRUE(weak.expired());
+    model.setBandGain(0, 3.0f);
+    EXPECT_EQ(calls, 2);
+}
+
+TEST_F(EqModelTest, CallbackCanDisconnectItselfAndAnotherListener)
+{
+    Subscription first;
+    Subscription second;
+    int calls = 0;
+    first = model.registerStrengthChangedCallback(
+        [&](float)
+        {
+            ++calls;
+            first.disconnect();
+            second.disconnect();
+        });
+    second = model.registerStrengthChangedCallback([&](float) { calls += 100; });
+    model.setStrength(0.5f);
+    model.setStrength(0.25f);
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(model.subscriberCount(), 0u);
+}
+
+TEST_F(EqModelTest, SubscriptionMayOutlivePublisher)
+{
+    Subscription subscription;
+    auto owner = std::make_shared<int>(1);
+    const std::weak_ptr<int> weak = owner;
+    {
+        EqModel publisher;
+        subscription = publisher.registerBypassChangedCallback([owner](bool) {});
+        owner.reset();
+        EXPECT_FALSE(weak.expired());
+    }
+    EXPECT_TRUE(weak.expired());
+    EXPECT_NO_THROW(subscription.disconnect());
+}
+
 // --- Callbacks ---
 
 TEST_F(EqModelTest, BandCallbackFiresOnChange)
 {
     int cbBand = -1;
     float cbGain = 0.0f;
-    model.registerBandChangedCallback(
+    const auto subscription0 = model.registerBandChangedCallback(
         [&](int band, float gain)
         {
             cbBand = band;
@@ -76,7 +132,7 @@ TEST_F(EqModelTest, NoCallbackWhenValueUnchanged)
     model.setBandGain(0, 1.0f);
 
     int callCount = 0;
-    model.registerBandChangedCallback([&](int, float) { ++callCount; });
+    const auto subscription1 = model.registerBandChangedCallback([&](int, float) { ++callCount; });
 
     model.setBandGain(0, 1.0f);
     EXPECT_EQ(callCount, 0);
@@ -86,9 +142,9 @@ TEST_F(EqModelTest, EchoSuppressionExcludesSubscriber)
 {
     int count1 = 0, count2 = 0;
     auto id1 = model.registerBandChangedCallback([&](int, float) { ++count1; });
-    model.registerBandChangedCallback([&](int, float) { ++count2; });
+    const auto subscription2 = model.registerBandChangedCallback([&](int, float) { ++count2; });
 
-    model.setBandGain(0, 1.0f, id1);
+    model.setBandGain(0, 1.0f, id1.id());
     EXPECT_EQ(count1, 0);
     EXPECT_EQ(count2, 1);
 }
@@ -96,7 +152,7 @@ TEST_F(EqModelTest, EchoSuppressionExcludesSubscriber)
 TEST_F(EqModelTest, SetAllBandGainsFiresCallback)
 {
     bool called = false;
-    model.registerAllBandsChangedCallback(
+    const auto subscription3 = model.registerAllBandsChangedCallback(
         [&](std::span<const float> g)
         {
             called = true;
@@ -114,11 +170,11 @@ TEST_F(EqModelTest, SetAllBandGainsEchoSuppression)
 {
     int count1 = 0, count2 = 0;
     auto id1 = model.registerAllBandsChangedCallback([&](std::span<const float>) { ++count1; });
-    model.registerAllBandsChangedCallback([&](std::span<const float>) { ++count2; });
+    const auto subscription4 = model.registerAllBandsChangedCallback([&](std::span<const float>) { ++count2; });
 
     std::array<float, kNumBands> gains;
     gains.fill(1.0f);
-    model.setAllBandGains(gains, id1);
+    model.setAllBandGains(gains, id1.id());
     EXPECT_EQ(count1, 0);
     EXPECT_EQ(count2, 1);
 }
@@ -140,7 +196,7 @@ TEST_F(EqModelTest, DefaultStrengthIsOne)
 TEST_F(EqModelTest, StrengthClampedAndCallbackFires)
 {
     float cbStrength = -1.0f;
-    model.registerStrengthChangedCallback([&](float s) { cbStrength = s; });
+    const auto subscription5 = model.registerStrengthChangedCallback([&](float s) { cbStrength = s; });
 
     model.setStrength(0.75f);
     EXPECT_FLOAT_EQ(model.getStrength(), 0.75f);
@@ -160,7 +216,7 @@ TEST_F(EqModelTest, DefaultBypassIsFalse)
 TEST_F(EqModelTest, BypassCallbackFires)
 {
     bool cbBypassed = false;
-    model.registerBypassChangedCallback([&](bool b) { cbBypassed = b; });
+    const auto subscription6 = model.registerBypassChangedCallback([&](bool b) { cbBypassed = b; });
 
     model.setBypassed(true);
     EXPECT_TRUE(model.isBypassed());
@@ -170,7 +226,7 @@ TEST_F(EqModelTest, BypassCallbackFires)
 TEST_F(EqModelTest, NoBypassCallbackWhenUnchanged)
 {
     int count = 0;
-    model.registerBypassChangedCallback([&](bool) { ++count; });
+    const auto subscription7 = model.registerBypassChangedCallback([&](bool) { ++count; });
 
     model.setBypassed(false); // already false
     EXPECT_EQ(count, 0);

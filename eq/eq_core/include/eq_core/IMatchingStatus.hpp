@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include "eq_core/BandParameters.hpp"
+#include "eq_core/Subscription.hpp"
 
 #include <array>
 #include <functional>
@@ -32,7 +34,8 @@ public:
     virtual std::array<float, kNumBands> getLastCorrection() const = 0;
     virtual std::array<float, kNumBands> getRefSpectrumBands() const = 0;
     virtual bool hasRefSpectrum() const = 0;
-    virtual void onStatusChanged(StatusCallback cb) = 0;
+    [[nodiscard]] virtual Subscription onStatusChanged(StatusCallback cb) = 0;
+    virtual std::size_t subscriberCount() const = 0;
 };
 
 } // namespace eq_core

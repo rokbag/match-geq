@@ -96,7 +96,7 @@ MatchGEQEditor::MatchGEQEditor(
     // Model callbacks
     juce::Component::SafePointer<MatchGEQEditor> safeThis(this);
 
-    model_.registerBandChangedCallback(
+    subscriptions_[0] = model_.registerBandChangedCallback(
         [safeThis](int, float)
         {
             juce::MessageManager::callAsync(
@@ -111,7 +111,7 @@ MatchGEQEditor::MatchGEQEditor(
                 });
         });
 
-    model_.registerAllBandsChangedCallback(
+    subscriptions_[1] = model_.registerAllBandsChangedCallback(
         [safeThis](std::span<const float> g)
         {
             juce::MessageManager::callAsync(
@@ -123,7 +123,7 @@ MatchGEQEditor::MatchGEQEditor(
                 });
         });
 
-    model_.registerStrengthChangedCallback(
+    subscriptions_[2] = model_.registerStrengthChangedCallback(
         [safeThis](float strength)
         {
             juce::MessageManager::callAsync(
@@ -136,7 +136,7 @@ MatchGEQEditor::MatchGEQEditor(
                 });
         });
 
-    model_.registerFreqRangeChangedCallback(
+    subscriptions_[3] = model_.registerFreqRangeChangedCallback(
         [safeThis](float low, float high)
         {
             juce::MessageManager::callAsync(
@@ -148,7 +148,7 @@ MatchGEQEditor::MatchGEQEditor(
                 });
         });
 
-    status_.onStatusChanged(
+    subscriptions_[4] = status_.onStatusChanged(
         [safeThis](eq_core::IMatchingStatus::State)
         {
             juce::MessageManager::callAsync(
@@ -201,6 +201,8 @@ void MatchGEQEditor::setDisplayRange(float maxDb)
 
 MatchGEQEditor::~MatchGEQEditor()
 {
+    for (auto& subscription : subscriptions_)
+        subscription.disconnect();
     setLookAndFeel(nullptr);
 }
 

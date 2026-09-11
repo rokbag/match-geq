@@ -5,6 +5,7 @@
 #include "eq_core/IMatchingStatus.hpp"
 #include "eq_core/IRealtimeSpectrum.hpp"
 
+#include <array>
 #include <functional>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -61,6 +62,7 @@ private:
     bool drawerVisible_ = false;
     float correctionLimitDb_ = 6.0f;
     juce::TooltipWindow tooltipWindow_{this, 700};
+    std::array<eq_core::Subscription, 5> subscriptions_;
 };
 
 } // namespace gui

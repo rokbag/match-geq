@@ -17,14 +17,14 @@ EqPanel::EqPanel(eq_core::IEqModel& model) : model_(model)
         sliders_[i]->setGain(model_.getBandGain(i));
         addAndMakeVisible(*sliders_[i]);
 
-        sliders_[i]->onGainChanged = [this, i](float gain) { model_.setBandGain(i, gain, bandSubId_); };
+        sliders_[i]->onGainChanged = [this, i](float gain) { model_.setBandGain(i, gain, bandSubscription_.id()); };
         sliders_[i]->onGestureStarted = [this, i]() { model_.beginGesture(i); };
         sliders_[i]->onGestureEnded = [this, i]() { model_.endGesture(i); };
     }
 
     juce::Component::SafePointer<EqPanel> safeThis(this);
 
-    bandSubId_ = model_.registerBandChangedCallback(
+    bandSubscription_ = model_.registerBandChangedCallback(
         [safeThis](int bandIndex, float gainDb)
         {
             juce::MessageManager::callAsync(
@@ -36,7 +36,7 @@ EqPanel::EqPanel(eq_core::IEqModel& model) : model_(model)
                 });
         });
 
-    allBandsSubId_ = model_.registerAllBandsChangedCallback(
+    allBandsSubscription_ = model_.registerAllBandsChangedCallback(
         [safeThis](std::span<const float> gains)
         {
             juce::MessageManager::callAsync(

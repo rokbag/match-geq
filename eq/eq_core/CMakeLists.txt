@@ -3,6 +3,10 @@ add_library(eq_core)
 target_sources(eq_core
     PRIVATE
         src/EqModel.cpp
+        src/Subscription.cpp
+        src/CallbackList.cpp
+        include/eq_core/Subscription.hpp
+        include/eq_core/CallbackList.hpp
         include/eq_core/BandParameters.hpp
         include/eq_core/FreqEnvelope.hpp
         include/eq_core/FrequencyTable.hpp

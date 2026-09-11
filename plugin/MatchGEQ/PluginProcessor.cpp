@@ -113,15 +113,18 @@ bool PluginProcessor::MatchingStatus::hasRefSpectrum() const
     return hasRefSpectrum_;
 }
 
-void PluginProcessor::MatchingStatus::onStatusChanged(StatusCallback callback)
+eq_core::Subscription PluginProcessor::MatchingStatus::onStatusChanged(StatusCallback callback)
 {
-    const std::scoped_lock lock(mutex_);
-    callbacks_.push_back(std::move(callback));
+    return callbacks_.add(std::move(callback));
+}
+
+std::size_t PluginProcessor::MatchingStatus::subscriberCount() const
+{
+    return callbacks_.size();
 }
 
 void PluginProcessor::MatchingStatus::beginRevision(std::uint64_t revision, State state)
 {
-    std::vector<StatusCallback> callbacks;
     {
         const std::scoped_lock lock(mutex_);
         if (revision < revision_)
@@ -129,10 +132,8 @@ void PluginProcessor::MatchingStatus::beginRevision(std::uint64_t revision, Stat
         revision_ = revision;
         state_ = state;
         lastCorrection_ = {};
-        callbacks = callbacks_;
     }
-    for (auto& callback : callbacks)
-        callback(state);
+    callbacks_.notify(-1, state);
 }
 
 bool PluginProcessor::MatchingStatus::publishAnalysis(
@@ -141,7 +142,6 @@ bool PluginProcessor::MatchingStatus::publishAnalysis(
     const std::optional<std::array<float, eq_core::kNumBands>>& correction,
     const std::optional<std::array<float, eq_core::kNumBands>>& refSpectrumBands)
 {
-    std::vector<StatusCallback> callbacks;
     {
         const std::scoped_lock lock(mutex_);
         if (revision != revision_)
@@ -151,10 +151,8 @@ bool PluginProcessor::MatchingStatus::publishAnalysis(
         refSpectrumBands_ = refSpectrumBands.value_or(std::array<float, eq_core::kNumBands>{});
         hasRefSpectrum_ = refSpectrumBands.has_value();
         state_ = state;
-        callbacks = callbacks_;
     }
-    for (auto& callback : callbacks)
-        callback(state);
+    callbacks_.notify(-1, state);
     return true;
 }
 
@@ -190,10 +188,14 @@ PluginProcessor::PluginProcessor()
         const std::scoped_lock dspLock(dspControlMutex_);
         if (prepared_.load(std::memory_order_acquire)) synchronizeFilter();
     };
-    eqModel_.registerBandChangedCallback([updateFromControl](int, float) { updateFromControl(); });
-    eqModel_.registerAllBandsChangedCallback([updateFromControl](std::span<const float>) { updateFromControl(); });
-    eqModel_.registerStrengthChangedCallback([updateFromControl](float) { updateFromControl(); });
-    eqModel_.registerFreqRangeChangedCallback([updateFromControl](float, float) { updateFromControl(); });
+    controlSubscriptions_[0] =
+        eqModel_.registerBandChangedCallback([updateFromControl](int, float) { updateFromControl(); });
+    controlSubscriptions_[1] =
+        eqModel_.registerAllBandsChangedCallback([updateFromControl](std::span<const float>) { updateFromControl(); });
+    controlSubscriptions_[2] =
+        eqModel_.registerStrengthChangedCallback([updateFromControl](float) { updateFromControl(); });
+    controlSubscriptions_[3] =
+        eqModel_.registerFreqRangeChangedCallback([updateFromControl](float, float) { updateFromControl(); });
     analysisWorker_ = std::jthread([this](std::stop_token stopToken) { runAnalysisWorker(stopToken); });
     parameterWorker_ = std::jthread([this](std::stop_token token) { runParameterWorker(token); });
 }
@@ -210,6 +212,7 @@ PluginProcessor::~PluginProcessor()
 
 void PluginProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    dspSampleRate_.store(sampleRate, std::memory_order_release);
     prepared_.store(false, std::memory_order_release);
     transportKnown_.store(false, std::memory_order_release);
     const std::scoped_lock dspLock(dspControlMutex_);
@@ -239,6 +242,23 @@ void PluginProcessor::releaseResources()
     const std::scoped_lock dspLock(dspControlMutex_);
     fftEq_.reset();
     prepareDryDelay();
+}
+
+void PluginProcessor::reset()
+{
+    const juce::ScopedLock audioLock(getCallbackLock());
+    fftEq_.reset();
+    for (auto& channel : dryDelay_)
+        std::fill(channel.begin(), channel.end(), 0.0f);
+    delayedDryScratch_.clear();
+    dryDelayWritePos_ = 0;
+    bypassMix_ = eqModel_.isBypassed() ? 1.0f : 0.0f;
+    outputGainSmoother_.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(eqModel_.outputGain().get()));
+}
+
+double PluginProcessor::getTailLengthSeconds() const
+{
+    return (fft_eq::FftEq::kFilterLength - 1 + getActiveIrSize()) / dspSampleRate_.load(std::memory_order_acquire);
 }
 
 void PluginProcessor::prepareDryDelay()

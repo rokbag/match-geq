@@ -74,6 +74,7 @@ private:
     // Controls
     juce::Label irSizeLabel_;
     juce::ComboBox irSizeCombo_;
+    eq_core::Subscription statusSubscription_;
 };
 
 } // namespace gui

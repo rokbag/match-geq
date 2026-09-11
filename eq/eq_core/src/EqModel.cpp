@@ -24,11 +24,7 @@ void EqModel::setBandGain(int bandIndex, float gainDb, SubscriberId excludeSubsc
 
     gains_[bandIndex] = quantized;
 
-    for (const auto &[id, cb] : bandCallbacks_)
-    {
-        if (id != excludeSubscriber)
-            cb(bandIndex, quantized);
-    }
+    bandCallbacks_.notify(excludeSubscriber, bandIndex, quantized);
 }
 
 float EqModel::getBandGain(int bandIndex) const
@@ -45,11 +41,7 @@ void EqModel::setAllBandGains(std::span<const float> gains, SubscriberId exclude
         gains_[i] = quantizeGain(gains[i]);
     }
 
-    for (const auto &[id, cb] : allBandsCallbacks_)
-    {
-        if (id != excludeSubscriber)
-            cb(gains_);
-    }
+    allBandsCallbacks_.notify(excludeSubscriber, std::span<const float>(gains_));
 }
 
 void EqModel::setStrength(float strength)
@@ -59,10 +51,7 @@ void EqModel::setStrength(float strength)
         return;
     strength_ = clamped;
 
-    for (const auto &[id, cb] : strengthCallbacks_)
-    {
-        cb(clamped);
-    }
+    strengthCallbacks_.notify(NoSubscriber, clamped);
 }
 
 float EqModel::getStrength() const
@@ -76,8 +65,7 @@ void EqModel::setFreqLow(float band)
     if (freqLowBand_ == clamped)
         return;
     freqLowBand_ = clamped;
-    for (const auto& [id, cb] : freqRangeCallbacks_)
-        cb(freqLowBand_, freqHighBand_);
+    freqRangeCallbacks_.notify(NoSubscriber, freqLowBand_, freqHighBand_);
 }
 
 float EqModel::getFreqLow() const
@@ -91,8 +79,7 @@ void EqModel::setFreqHigh(float band)
     if (freqHighBand_ == clamped)
         return;
     freqHighBand_ = clamped;
-    for (const auto& [id, cb] : freqRangeCallbacks_)
-        cb(freqLowBand_, freqHighBand_);
+    freqRangeCallbacks_.notify(NoSubscriber, freqLowBand_, freqHighBand_);
 }
 
 float EqModel::getFreqHigh() const
@@ -106,10 +93,7 @@ void EqModel::setBypassed(bool bypassed)
         return;
     bypassed_ = bypassed;
 
-    for (const auto &[id, cb] : bypassCallbacks_)
-    {
-        cb(bypassed);
-    }
+    bypassCallbacks_.notify(NoSubscriber, bypassed);
 }
 
 bool EqModel::isBypassed() const
@@ -121,45 +105,38 @@ void EqModel::resetAllBands()
 {
     gains_.fill(kDefaultGainDb);
 
-    for (const auto &[id, cb] : allBandsCallbacks_)
-    {
-        cb(gains_);
-    }
+    allBandsCallbacks_.notify(NoSubscriber, std::span<const float>(gains_));
 }
 
-IEqModel::SubscriberId EqModel::registerBandChangedCallback(BandCallback cb)
+Subscription EqModel::registerBandChangedCallback(BandCallback cb)
 {
-    auto id = nextId_++;
-    bandCallbacks_.emplace_back(id, std::move(cb));
-    return id;
+    return bandCallbacks_.add(std::move(cb));
 }
 
-IEqModel::SubscriberId EqModel::registerAllBandsChangedCallback(AllBandsCallback cb)
+Subscription EqModel::registerAllBandsChangedCallback(AllBandsCallback cb)
 {
-    auto id = nextId_++;
-    allBandsCallbacks_.emplace_back(id, std::move(cb));
-    return id;
+    return allBandsCallbacks_.add(std::move(cb));
 }
 
-IEqModel::SubscriberId EqModel::registerStrengthChangedCallback(StrengthCallback cb)
+Subscription EqModel::registerStrengthChangedCallback(StrengthCallback cb)
 {
-    auto id = nextId_++;
-    strengthCallbacks_.emplace_back(id, std::move(cb));
-    return id;
+    return strengthCallbacks_.add(std::move(cb));
 }
 
-IEqModel::SubscriberId EqModel::registerBypassChangedCallback(BypassCallback cb)
+Subscription EqModel::registerBypassChangedCallback(BypassCallback cb)
 {
-    auto id = nextId_++;
-    bypassCallbacks_.emplace_back(id, std::move(cb));
-    return id;
+    return bypassCallbacks_.add(std::move(cb));
 }
 
-IEqModel::SubscriberId EqModel::registerFreqRangeChangedCallback(FreqRangeCallback cb)
+Subscription EqModel::registerFreqRangeChangedCallback(FreqRangeCallback cb)
 {
-    auto id = nextId_++;
-    freqRangeCallbacks_.emplace_back(id, std::move(cb));
-    return id;
+    return freqRangeCallbacks_.add(std::move(cb));
+}
+
+std::size_t EqModel::subscriberCount() const
+{
+    return bandCallbacks_.size() + allBandsCallbacks_.size() + strengthCallbacks_.size() + bypassCallbacks_.size() +
+        freqRangeCallbacks_.size();
 }
 
 } // namespace eq_core

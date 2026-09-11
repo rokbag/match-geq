@@ -9,10 +9,13 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <future>
+#include <iostream>
 #include <gtest/gtest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <memory>
 #include <numbers>
+#include <random>
 #include <thread>
 #include <vector>
 
@@ -1078,13 +1081,10 @@ TEST_F(PluginProcessorTest, EqBypassKeepsWetProcessingCurrent)
 
 TEST_F(PluginProcessorTest, ClearRejectsInFlightCaptureAnalysis)
 {
-    const auto lastState = std::make_shared<std::atomic<eq_core::IMatchingStatus::State>>(
-        eq_core::IMatchingStatus::State::Idle);
-    processor->getMatchingStatus().onStatusChanged(
-        [lastState](eq_core::IMatchingStatus::State state)
-        {
-            lastState->store(state, std::memory_order_release);
-        });
+    const auto lastState =
+        std::make_shared<std::atomic<eq_core::IMatchingStatus::State>>(eq_core::IMatchingStatus::State::Idle);
+    const auto subscription = processor->getMatchingStatus().onStatusChanged(
+        [lastState](eq_core::IMatchingStatus::State state) { lastState->store(state, std::memory_order_release); });
     processor->toggleLearn();
     processCaptureBlock(2, 65536);
     processor->toggleLearn();
@@ -1104,6 +1104,290 @@ TEST_F(PluginProcessorTest, DestroyDuringCaptureAnalysisIsSafe)
     processor->toggleLearn();
 
     EXPECT_NO_THROW(processor.reset());
+}
+
+TEST_F(PluginProcessorTest, ReopeningEditorOneHundredTimesRestoresSubscriptionBaseline)
+{
+    const auto baseline = processor->getEqModel().subscriberCount();
+    EXPECT_EQ(baseline, 4u);
+    EXPECT_EQ(processor->getMatchingStatus().subscriberCount(), 0u);
+    for (int iteration = 0; iteration < 100; ++iteration)
+    {
+        SCOPED_TRACE(iteration);
+        {
+            const std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());
+            EXPECT_EQ(processor->getEqModel().subscriberCount(), baseline + 7);
+            EXPECT_EQ(processor->getMatchingStatus().subscriberCount(), 2u);
+        }
+        EXPECT_EQ(processor->getEqModel().subscriberCount(), baseline);
+        EXPECT_EQ(processor->getMatchingStatus().subscriberCount(), 0u);
+        processor->getEqModel().setBandGain(0, iteration % 2 ? 1.0f : 0.0f);
+        processor->clearCapture();
+    }
+}
+
+TEST_F(PluginProcessorTest, StatusDisconnectWaitsForRunningCallbackAndStopsLaterDelivery)
+{
+    std::promise<void> entered;
+    auto started = entered.get_future();
+    std::promise<void> release;
+    auto mayExit = release.get_future().share();
+    std::atomic<int> calls{0};
+    auto subscription = processor->getMatchingStatus().onStatusChanged(
+        [&](auto)
+        {
+            ++calls;
+            entered.set_value();
+            mayExit.wait_for(std::chrono::seconds(5));
+        });
+    std::jthread publisher([&] { processor->clearCapture(); });
+    const auto startResult = started.wait_for(std::chrono::seconds(2));
+    EXPECT_EQ(startResult, std::future_status::ready);
+    auto disconnected = std::async(std::launch::async, [&] { subscription.disconnect(); });
+    EXPECT_EQ(disconnected.wait_for(std::chrono::milliseconds(20)), std::future_status::timeout);
+    release.set_value();
+    EXPECT_EQ(disconnected.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    disconnected.get();
+    publisher.join();
+    processor->clearCapture();
+    EXPECT_EQ(calls.load(), 1);
+    EXPECT_EQ(processor->getMatchingStatus().subscriberCount(), 0u);
+}
+
+TEST_F(PluginProcessorTest, RealtimeTimingWithAutomationAndMultipleInstances)
+{
+    constexpr double rate = 48000.0;
+    constexpr int blockSize = 256;
+    constexpr int measuredBlocks = 128;
+    TestPlayHead playHead;
+    for (const int ir : {512, 4096, 8192})
+        for (const int instanceCount : {1, 4})
+        {
+            std::vector<std::unique_ptr<PluginProcessor>> instances;
+            for (int index = 0; index < instanceCount; ++index)
+            {
+                auto instance = std::make_unique<PluginProcessor>();
+                instance->setIrSize(ir);
+                instance->setRateAndBufferSizeDetails(rate, blockSize);
+                instance->prepareToPlay(rate, blockSize);
+                instance->setPlayHead(&playHead);
+                instances.push_back(std::move(instance));
+            }
+            juce::AudioBuffer<float> audio(2, blockSize);
+            juce::MidiBuffer midi;
+            std::vector<double> microseconds;
+            microseconds.reserve(measuredBlocks);
+            for (int block = 0; block < measuredBlocks; ++block)
+            {
+                double callbackTotal = 0.0;
+                for (auto& instance : instances)
+                {
+                    if (block % 16 == 0)
+                    {
+                        auto* gain = dynamic_cast<juce::RangedAudioParameter*>(instance->getParameters()[18]);
+                        ASSERT_NE(gain, nullptr);
+                        gain->setValueNotifyingHost(gain->convertTo0to1(block % 32 ? 6.0f : -6.0f));
+                    }
+                    if (block == measuredBlocks / 2) instance->setIrSize(ir == 512 ? 8192 : 512);
+                    for (int channel = 0; channel < 2; ++channel)
+                        for (int sample = 0; sample < blockSize; ++sample)
+                            audio.setSample(channel, sample, sample % 2 ? 0.1f : -0.1f);
+                    const auto start = std::chrono::steady_clock::now();
+                    instance->processBlock(audio, midi);
+                    callbackTotal +=
+                        std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+                    EXPECT_TRUE(std::isfinite(audio.getMagnitude(0, blockSize)));
+                }
+                microseconds.push_back(callbackTotal);
+            }
+            for (const auto& instance : instances)
+                EXPECT_EQ(instance->getActiveIrSize(), ir);
+            std::sort(microseconds.begin(), microseconds.end());
+            // Informational measurement, not a portable realtime performance guarantee.
+            std::cout << "Callback timing: IR=" << ir << " instances=" << instanceCount
+                      << " median_us=" << microseconds[measuredBlocks / 2]
+                      << " p99_us=" << microseconds[measuredBlocks * 99 / 100] << " max_us=" << microseconds.back()
+                      << " deadline_us=" << blockSize * 1.0e6 / rate << '\n';
+        }
+}
+
+TEST_F(PluginProcessorTest, TailContractTracksPreparedRateAndActiveIr)
+{
+    for (const double rate : {44100.0, 48000.0, 96000.0})
+        for (const int ir : {512, 1024, 2048, 4096, 8192})
+        {
+            processor->releaseResources();
+            processor->setIrSize(ir);
+            processor->prepareToPlay(rate, 64);
+            EXPECT_DOUBLE_EQ(processor->getTailLengthSeconds(), (65535.0 + ir) / rate);
+            processor->getEqModel().setBypassed(true);
+            EXPECT_DOUBLE_EQ(processor->getTailLengthSeconds(), (65535.0 + ir) / rate);
+        }
+}
+
+TEST_F(PluginProcessorTest, MatchingAudioIgnoresLevelAndOpposesKnownSpectralTilt)
+{
+    constexpr int sampleCount = 131072;
+    std::mt19937 generator(1701);
+    std::uniform_real_distribution<float> noise(-0.25f, 0.25f);
+    std::vector<float> referenceSamples(sampleCount);
+    for (auto& sample : referenceSamples)
+        sample = noise(generator);
+
+    for (const int scenario : {0, 1, 2})
+    {
+        SCOPED_TRACE(scenario == 0 ? "identical audio" : (scenario == 1 ? "level only" : "6 dB shelving tilt"));
+        processor->clearCapture();
+        processor->clearReferenceFiles();
+        juce::TemporaryFile reference(".wav");
+        {
+            juce::WavAudioFormat format;
+            std::unique_ptr<juce::OutputStream> stream = reference.getFile().createOutputStream();
+            ASSERT_NE(stream, nullptr);
+            auto writer = format.createWriterFor(
+                stream,
+                juce::AudioFormatWriterOptions{}.withSampleRate(kSampleRate).withNumChannels(1).withBitsPerSample(32));
+            ASSERT_NE(writer, nullptr);
+            const float* channels[] = {referenceSamples.data()};
+            EXPECT_TRUE(writer->writeFromFloatArrays(channels, 1, sampleCount));
+        }
+
+        processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
+        processor->toggleLearn();
+        juce::AudioBuffer<float> captured(2, sampleCount);
+        constexpr double cutoffHz = 1200.0;
+        const float coefficient = static_cast<float>(1.0 - std::exp(-2.0 * std::numbers::pi * cutoffHz / kSampleRate));
+        float filtered = 0.0f;
+        for (int sample = 0; sample < sampleCount; ++sample)
+        {
+            filtered += coefficient * (referenceSamples[sample] - filtered);
+            const float input = scenario == 2 ? 0.5f * (filtered + referenceSamples[sample])
+                                              : referenceSamples[sample] * (scenario == 1 ? 0.25f : 1.0f);
+            captured.setSample(0, sample, input);
+            captured.setSample(1, sample, input);
+        }
+        juce::MidiBuffer midi;
+        processor->processBlock(captured, midi);
+        processor->toggleLearn();
+        ASSERT_TRUE(waitForAnalysis());
+        ASSERT_EQ(processor->getMatchingStatus().getState(), eq_core::IMatchingStatus::State::Ready);
+        const auto correction = processor->getMatchingStatus().getLastCorrection();
+        if (scenario < 2)
+        {
+            for (int band = 0; band < eq_core::kNumBands; ++band)
+                EXPECT_NEAR(correction[band], 0.0f, 0.01f) << "band " << band;
+        }
+        else
+        {
+            // A dry/low-pass blend gives a bounded shelf within the 6 dB correction limit.
+            EXPECT_LT(correction[11], correction[23] - 1.0f); // 250 Hz vs 4 kHz
+        }
+    }
+}
+
+TEST_F(PluginProcessorTest, RejectsDisabledMainBuses)
+{
+    auto layout = processor->getBusesLayout();
+    layout.inputBuses.set(0, juce::AudioChannelSet::disabled());
+    layout.outputBuses.set(0, juce::AudioChannelSet::disabled());
+    EXPECT_FALSE(processor->checkBusesLayoutSupported(layout));
+}
+
+TEST_F(PluginProcessorTest, LayoutAndRateReconfigurationPreservesDelayedChannels)
+{
+    processor->setNonRealtime(true);
+    constexpr std::array<int, 8> blockSizes{0, 1, 17, 257, 8193, 31, 0, 4096};
+    juce::MidiBuffer midi;
+    for (const double rate : {44100.0, 48000.0, 96000.0})
+        for (const int ir : {512, 1024, 2048, 4096, 8192})
+            for (const int channels : {1, 2})
+            {
+                SCOPED_TRACE(::testing::Message() << rate << " Hz, IR " << ir << ", channels " << channels);
+                processor->releaseResources();
+                auto layout = processor->getBusesLayout();
+                const auto channelSet = channels == 1 ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo();
+                layout.inputBuses.set(0, channelSet);
+                layout.outputBuses.set(0, channelSet);
+                ASSERT_TRUE(processor->setBusesLayout(layout));
+                processor->setIrSize(ir);
+                processor->setRateAndBufferSizeDetails(rate, 64);
+                processor->prepareToPlay(rate, 64);
+                EXPECT_EQ(processor->getLatencySamples(), ir);
+
+                const auto input = [rate](int channel, int position)
+                {
+                    return position < 0
+                        ? 0.0f
+                        : static_cast<float>(
+                              0.25 *
+                              std::sin(2.0 * std::numbers::pi * (channel == 0 ? 317.0 : 1733.0) * position / rate));
+                };
+                int position = 0;
+                double maxError = 0.0;
+                for (const int count : blockSizes)
+                {
+                    juce::AudioBuffer<float> audio(channels, count);
+                    for (int channel = 0; channel < channels; ++channel)
+                        for (int sample = 0; sample < count; ++sample)
+                            audio.setSample(channel, sample, input(channel, position + sample));
+                    processor->processBlock(audio, midi);
+                    for (int channel = 0; channel < channels; ++channel)
+                        for (int sample = 0; sample < count; ++sample)
+                            maxError = std::max(
+                                maxError,
+                                static_cast<double>(std::abs(
+                                    audio.getSample(channel, sample) - input(channel, position + sample - ir))));
+                    position += count;
+                }
+                EXPECT_LT(maxError, 1.0e-5);
+            }
+}
+
+TEST_F(PluginProcessorTest, ReportedTailCoversImpulseAfterLatency)
+{
+    processor->setNonRealtime(true);
+    processor->getEqModel().setBandGain(17, 12.0f);
+    processor->prepareToPlay(kSampleRate, 256);
+    const int reportedEnd =
+        processor->getLatencySamples() + static_cast<int>(std::ceil(processor->getTailLengthSeconds() * kSampleRate));
+    constexpr int totalSamples = 8192 + 65536 + 512;
+    float residualBeyondReportedTail = 0.0f;
+    juce::MidiBuffer midi;
+    for (int position = 0; position < totalSamples; position += 256)
+    {
+        juce::AudioBuffer<float> audio(2, 256);
+        audio.clear();
+        if (position == 0) audio.setSample(0, 0, 1.0f);
+        processor->processBlock(audio, midi);
+        for (int sample = 0; sample < 256; ++sample)
+            if (position + sample > reportedEnd)
+                residualBeyondReportedTail = std::max(residualBeyondReportedTail, std::abs(audio.getSample(0, sample)));
+    }
+    EXPECT_LT(residualBeyondReportedTail, 1.0e-6f);
+}
+
+TEST_F(PluginProcessorTest, HostResetClearsPendingAudioAndPreservesParameters)
+{
+    processor->setNonRealtime(true);
+    processor->getEqModel().setBandGain(17, 6.0f);
+    processor->prepareToPlay(kSampleRate, 256);
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> input(2, 256);
+    input.clear();
+    input.setSample(0, 0, 1.0f);
+    processor->processBlock(input, midi);
+    processor->reset();
+
+    float residual = 0.0f;
+    for (int block = 0; block < 288; ++block)
+    {
+        input.clear();
+        processor->processBlock(input, midi);
+        residual = std::max(residual, input.getMagnitude(0, input.getNumSamples()));
+    }
+    EXPECT_LT(residual, 1.0e-6f);
+    EXPECT_FLOAT_EQ(processor->getEqModel().getBandGain(17), 6.0f);
+    EXPECT_EQ(processor->getLatencySamples(), 4096);
 }
 
 } // namespace

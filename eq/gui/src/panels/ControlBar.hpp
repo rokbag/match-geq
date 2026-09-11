@@ -30,6 +30,7 @@ private:
     juce::TextButton rangeButton_;
     juce::Label titleLabel_{"title", "MatchGEQ"};
     juce::ToggleButton bypassButton_{"Bypass"};
+    eq_core::Subscription bypassSubscription_;
 };
 
 } // namespace gui

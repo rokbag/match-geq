@@ -83,6 +83,48 @@ aktualna część planu.
   Hostowe UI automatyzacji, zapis sesji konkretnego DAW i jego reakcję na zmianę
   PDC należy sprawdzić w etapie 5. Wyniki automatyczne tego nie zastępują.
 
+### Etap 5 — rozpoczęty 2026-09-09, odbiór otwarty
+
+Kontrakt zmian API i hosta zatwierdzony przez użytkownika:
+[stage5_lifecycle_contract.md](stage5_lifecycle_contract.md).
+
+- Naprawiono R13: EqModel i MatchingStatus zwracają uchwyty RAII; wszyscy
+  odbiorcy przechowują i odpinają subskrypcje. Test 100 otwarć/zamknięć GUI
+  potwierdza powrót liczby subskrypcji do bazowej. Testy obejmują odpinanie
+  podczas callbacku, usuwanie siebie/innego odbiorcy i uchwyt żyjący dłużej
+  niż wydawca. Callbacki statusu są synchronizowane poza mutexem stanu matchingu.
+- Przechodzą testy procesora: odrzucenie wyłączonych głównych busów
+  i 30 kombinacji mono/stereo, sample rate
+  44,1/48/96 kHz, IR 512–8192, bloków 0/1/17/257/8193/31/0/4096 po rekonfiguracji.
+- Matching z rzeczywistym audio i plikiem WAV: identyczny sygnał i różnica
+  samego poziomu (współczynnik 0,25) dają korekcję poniżej 0,01 dB w każdym
+  paśmie. Znany shelf do 6 dB (mieszanka dry i filtra dolnoprzepustowego
+  1200 Hz) daje przeciwny kierunek korekcji: gain przy 250 Hz jest co najmniej
+  1 dB niższy niż przy 4 kHz. To syntetyczny test przepływu, nie odsłuch muzyki.
+  Wynik: `build/stage5-matching-results.txt`, test przeszedł w 1,33 s.
+- Naprawiono odtworzone regresje ogona i resetu. Ogon uwzględnia długość FIR,
+  aktywne IR i sample rate; reset opróżnia historię audio, zachowując parametry.
+  Testy regresji przechodzą. Logi sprzed naprawy: `build/stage5-before.txt`,
+  `build/stage5-reset-before.txt`.
+- Pełny pierwszy przebieg ujawnił wyścig stopCapture/write w AudioCapture.
+  Uporządkowano protokół przyjmowania writerów za pomocą seq_cst.
+  Dwa testy stop/prepare powtórzone po 5000 razy przeszły bez błędów
+  (`build/stage5-capture-race-after.txt`).
+- Odbiór automatyczny 2026-09-11: kompilacja Debug VST3 i Standalone oraz
+  **133/133 CTest PASS**, 73,26 s (`build/stage5-ctest-final.txt`).
+- ASan: skompilowano VST3 oraz testy procesora, eq_core i audio_capture;
+  **82/82 testy PASS** (80 testów w 132,14 s oraz 2 testy obwiedni w 0,10 s).
+  Logi: `build/stage5-asan-results.txt`, `build/stage5-asan-envelope-results.txt`.
+  TSAN, AU i inne systemy nie zostały zweryfikowane w tym środowisku Windows.
+- Pomiar Release, 48 kHz / 256 próbek, 128 bloków z automatyzacją:
+  dla czterech instancji p99 wyniosło 1713,7 / 2735,2 / 4393,0 us
+  przy IR 512 / 4096 / 8192; budżet bloku 5333,33 us.
+  To krótki pomiar syntetyczny, bez kosztu pozostałego projektu DAW
+  (`build/stage5-timing-release.txt`), a nie gwarancja pracy realtime.
+- Zainstalowany Ableton nie udostępnił aktywnego połączenia Control Surface;
+  próba uruchomienia nie zwróciła okna dostępnego dla automatyzacji.
+  Testów w DAW i odsłuchu nie wykonano. Pełny odbiór etapu pozostaje otwarty.
+
 ## 1. Cel produktu i ocena stanu
 
 MatchGEQ to 31-pasmowy korektor stereo z dopasowaniem średniej charakterystyki
@@ -398,9 +440,9 @@ Rejestry pozwalają dodawać callbacki, ale ich nie usuwają. SafePointer chroni
 część odwołań do zniszczonych komponentów, lecz martwe subskrypcje nadal
 zajmują pamięć i kolejkują pracę przy zmianach stanu.
 
-- [ ] Dodać odpinanie subskrypcji z jawnym lifetime, preferowane RAII.
-- [ ] Wpiąć ten mechanizm w EqModel, MatchingStatus i wszystkich odbiorców GUI.
-- [ ] Zdefiniować wątki rejestracji, odpinania i wywoływania callbacków.
+- [x] Dodać odpinanie subskrypcji z jawnym lifetime, preferowane RAII.
+- [x] Wpiąć ten mechanizm w EqModel, MatchingStatus i wszystkich odbiorców GUI.
+- [x] Zdefiniować wątki rejestracji, odpinania i wywoływania callbacków.
 
 **Odbiór:** po 100 otwarciach/zamknięciach edytora liczba subskrypcji wraca
 do poziomu bazowego procesora; zmiany modelu nie kolejkują pracy dla zamkniętych GUI.

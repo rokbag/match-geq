@@ -23,13 +23,15 @@ void AudioCapture::startCapture()
 
 void AudioCapture::stopCapture()
 {
-    capturing_.store(false, std::memory_order_release);
+    // The gate and writer count form one admission protocol. Sequential consistency
+    // prevents stop and a new writer from both observing the other's old value.
+    capturing_.store(false, std::memory_order_seq_cst);
 
-    auto activeWriters = activeWriters_.load(std::memory_order_acquire);
+    auto activeWriters = activeWriters_.load(std::memory_order_seq_cst);
     while (activeWriters != 0)
     {
         activeWriters_.wait(activeWriters, std::memory_order_acquire);
-        activeWriters = activeWriters_.load(std::memory_order_acquire);
+        activeWriters = activeWriters_.load(std::memory_order_seq_cst);
     }
 }
 
@@ -43,14 +45,14 @@ void AudioCapture::writeSamples(const float *data, int numSamples)
     if (data == nullptr || numSamples <= 0 || !capturing_.load(std::memory_order_acquire))
         return;
 
-    activeWriters_.fetch_add(1, std::memory_order_acq_rel);
+    activeWriters_.fetch_add(1, std::memory_order_seq_cst);
     const auto finishWrite = [this]()
     {
         if (activeWriters_.fetch_sub(1, std::memory_order_release) == 1)
             activeWriters_.notify_all();
     };
 
-    if (!capturing_.load(std::memory_order_acquire))
+    if (!capturing_.load(std::memory_order_seq_cst))
     {
         finishWrite();
         return;

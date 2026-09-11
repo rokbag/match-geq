@@ -84,7 +84,7 @@ MatchDrawer::MatchDrawer(
 
     juce::Component::SafePointer<MatchDrawer> safeThis(this);
 
-    status_.onStatusChanged(
+    statusSubscription_ = status_.onStatusChanged(
         [safeThis](eq_core::IMatchingStatus::State)
         {
             juce::MessageManager::callAsync(
@@ -102,6 +102,7 @@ MatchDrawer::MatchDrawer(
 
 MatchDrawer::~MatchDrawer()
 {
+    statusSubscription_.disconnect();
     stopTimer();
 }
 

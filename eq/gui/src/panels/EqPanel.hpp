@@ -29,8 +29,8 @@ private:
     std::array<std::unique_ptr<BandSlider>, eq_core::kNumBands> sliders_;
     float currentMaxDb_ = 6.0f;
     juce::Rectangle<int> sliderArea_;
-    eq_core::IEqModel::SubscriberId bandSubId_ = eq_core::IEqModel::NoSubscriber;
-    eq_core::IEqModel::SubscriberId allBandsSubId_ = eq_core::IEqModel::NoSubscriber;
+    eq_core::Subscription bandSubscription_;
+    eq_core::Subscription allBandsSubscription_;
 };
 
 } // namespace gui

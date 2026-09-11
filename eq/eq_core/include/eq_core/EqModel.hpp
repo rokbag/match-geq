@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BandParameters.hpp"
+#include "CallbackList.hpp"
 #include "IEqModel.hpp"
 
 #include <array>
@@ -13,6 +14,7 @@ class EqModel : public IEqModel
 {
   public:
     EqModel();
+    std::size_t subscriberCount() const override;
 
     void setBandGain(int bandIndex, float gainDb,
                      SubscriberId excludeSubscriber = NoSubscriber) override;
@@ -35,11 +37,11 @@ class EqModel : public IEqModel
     void beginGesture(int control) override;
     void endGesture(int control) override;
 
-    SubscriberId registerBandChangedCallback(BandCallback cb) override;
-    SubscriberId registerAllBandsChangedCallback(AllBandsCallback cb) override;
-    SubscriberId registerStrengthChangedCallback(StrengthCallback cb) override;
-    SubscriberId registerBypassChangedCallback(BypassCallback cb) override;
-    SubscriberId registerFreqRangeChangedCallback(FreqRangeCallback cb) override;
+    Subscription registerBandChangedCallback(BandCallback cb) override;
+    Subscription registerAllBandsChangedCallback(AllBandsCallback cb) override;
+    Subscription registerStrengthChangedCallback(StrengthCallback cb) override;
+    Subscription registerBypassChangedCallback(BypassCallback cb) override;
+    Subscription registerFreqRangeChangedCallback(FreqRangeCallback cb) override;
 
   private:
     std::array<float, kNumBands> gains_{};
@@ -48,12 +50,11 @@ class EqModel : public IEqModel
     float freqHighBand_ = static_cast<float>(kNumBands - 1);
     bool bypassed_ = false;
 
-    std::vector<std::pair<SubscriberId, BandCallback>> bandCallbacks_;
-    std::vector<std::pair<SubscriberId, AllBandsCallback>> allBandsCallbacks_;
-    std::vector<std::pair<SubscriberId, StrengthCallback>> strengthCallbacks_;
-    std::vector<std::pair<SubscriberId, BypassCallback>> bypassCallbacks_;
-    std::vector<std::pair<SubscriberId, FreqRangeCallback>> freqRangeCallbacks_;
-    SubscriberId nextId_ = 0;
+    CallbackList<void(int, float)> bandCallbacks_;
+    CallbackList<void(std::span<const float>)> allBandsCallbacks_;
+    CallbackList<void(float)> strengthCallbacks_;
+    CallbackList<void(bool)> bypassCallbacks_;
+    CallbackList<void(float, float)> freqRangeCallbacks_;
 };
 
 } // namespace eq_core

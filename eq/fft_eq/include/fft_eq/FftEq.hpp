@@ -19,6 +19,7 @@ class FftEq
 public:
     static constexpr int kDefaultBlockSize = 4096;
     static constexpr int kMaxChannels = 2;
+    static constexpr int kFilterLength = 65536;
 
     int latencySamples() const { return blockSize_; }
 
@@ -57,7 +58,6 @@ private:
     int numPartitions() const { return (kFilterLength + blockSize_ - 1) / blockSize_; }
     int queueSize() const { return blockSize_ * 3; }
 
-    static constexpr int kFilterLength = 65536;
     static constexpr int kFilterTransitionBlocks = 4;
 
     int blockSize_ = kDefaultBlockSize;

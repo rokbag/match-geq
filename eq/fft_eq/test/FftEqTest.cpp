@@ -466,9 +466,9 @@ static void runProcessBlockIntegration(std::array<float, eq_core::kNumBands> mod
             effective[i] = model.getBandGain(i) * strength;
         eq.setGains(effective);
     };
-    model.registerBandChangedCallback([&](int, float) { syncGains(); });
-    model.registerAllBandsChangedCallback([&](std::span<const float>) { syncGains(); });
-    model.registerStrengthChangedCallback([&](float) { syncGains(); });
+    const auto subscription0 = model.registerBandChangedCallback([&](int, float) { syncGains(); });
+    const auto subscription1 = model.registerAllBandsChangedCallback([&](std::span<const float>) { syncGains(); });
+    const auto subscription2 = model.registerStrengthChangedCallback([&](float) { syncGains(); });
 
     // prepareToPlay
     eq.prepare(sampleRate);

@@ -258,25 +258,30 @@ std::array<float, eq_core::kNumBands> HostParameterModel::effectiveGains() const
     return gains;
 }
 
-HostParameterModel::SubscriberId HostParameterModel::registerBandChangedCallback(BandCallback callback)
+eq_core::Subscription HostParameterModel::registerBandChangedCallback(BandCallback callback)
 {
     return presentation_.registerBandChangedCallback(std::move(callback));
 }
-HostParameterModel::SubscriberId HostParameterModel::registerAllBandsChangedCallback(AllBandsCallback callback)
+eq_core::Subscription HostParameterModel::registerAllBandsChangedCallback(AllBandsCallback callback)
 {
     return presentation_.registerAllBandsChangedCallback(std::move(callback));
 }
-HostParameterModel::SubscriberId HostParameterModel::registerStrengthChangedCallback(StrengthCallback callback)
+eq_core::Subscription HostParameterModel::registerStrengthChangedCallback(StrengthCallback callback)
 {
     return presentation_.registerStrengthChangedCallback(std::move(callback));
 }
-HostParameterModel::SubscriberId HostParameterModel::registerBypassChangedCallback(BypassCallback callback)
+eq_core::Subscription HostParameterModel::registerBypassChangedCallback(BypassCallback callback)
 {
     return presentation_.registerBypassChangedCallback(std::move(callback));
 }
-HostParameterModel::SubscriberId HostParameterModel::registerFreqRangeChangedCallback(FreqRangeCallback callback)
+eq_core::Subscription HostParameterModel::registerFreqRangeChangedCallback(FreqRangeCallback callback)
 {
     return presentation_.registerFreqRangeChangedCallback(std::move(callback));
+}
+
+std::size_t HostParameterModel::subscriberCount() const
+{
+    return presentation_.subscriberCount();
 }
 
 } // namespace matchgeq

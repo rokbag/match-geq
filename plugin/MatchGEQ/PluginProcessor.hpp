@@ -31,6 +31,7 @@ public:
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    void reset() override;
     bool isBusesLayoutSupported(const BusesLayout&) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -42,7 +43,7 @@ public:
     const juce::String getName() const override { return "MatchGEQ"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    double getTailLengthSeconds() const override;
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -115,7 +116,8 @@ private:
         std::array<float, eq_core::kNumBands> getLastCorrection() const override;
         std::array<float, eq_core::kNumBands> getRefSpectrumBands() const override;
         bool hasRefSpectrum() const override;
-        void onStatusChanged(StatusCallback cb) override;
+        eq_core::Subscription onStatusChanged(StatusCallback cb) override;
+        std::size_t subscriberCount() const override;
 
         std::optional<std::array<float, eq_core::kNumBands>> correctionForRevision(std::uint64_t revision) const;
 
@@ -138,7 +140,7 @@ private:
         std::array<float, eq_core::kNumBands> lastCorrection_{};
         std::array<float, eq_core::kNumBands> refSpectrumBands_{};
         bool hasRefSpectrum_ = false;
-        std::vector<StatusCallback> callbacks_;
+        eq_core::CallbackList<void(State)> callbacks_;
     };
 
     // --- Owned components ---
@@ -163,6 +165,7 @@ private:
     std::atomic<int> activeIrSize_{fft_eq::FftEq::kDefaultBlockSize};
     std::atomic<float> maxCorrectionDb_{6.0f};
     std::atomic<bool> prepared_{false};
+    std::atomic<double> dspSampleRate_{44100.0};
     std::atomic<bool> transportKnown_{false};
     std::atomic<bool> transportPlaying_{false};
     juce::SmoothedValue<float> outputGainSmoother_;
@@ -197,4 +200,5 @@ private:
     std::uint64_t currentAnalysisRevision_ = 0;
     std::jthread analysisWorker_;
     std::jthread parameterWorker_;
+    std::array<eq_core::Subscription, 4> controlSubscriptions_;
 };
