@@ -1,5 +1,11 @@
 # Etap 5 — lifecycle GUI i odbiór końcowy
 
+Aktualizacja zakresu 2026-09-28: użytkownik polecił „zostaw testy w daw
+nie robmy tego”. Dalsza walidacja w DAW i związany z nią odsłuch są wyłączone
+z bieżącego zadania. Zachowujemy wyniki kompilacji i testów automatycznych;
+pominiętych prób nie oznaczamy jako zaliczonych. Poniżej pozostaje pierwotny
+kontrakt jako opis docelowej walidacji produktu.
+
 Data: 2026-09-09. Status: zatwierdzony przez użytkownika („zatwierdzam i nie pytaj więcej”).
 Zakres pochodzi z etapu 5 i sekcji 5–6 aktualnego planu napraw.
 

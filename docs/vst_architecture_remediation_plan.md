@@ -83,7 +83,11 @@ aktualna część planu.
   Hostowe UI automatyzacji, zapis sesji konkretnego DAW i jego reakcję na zmianę
   PDC należy sprawdzić w etapie 5. Wyniki automatyczne tego nie zastępują.
 
-### Etap 5 — rozpoczęty 2026-09-09, odbiór otwarty
+### Etap 5 — implementacja i testy automatyczne zakończone
+
+Decyzja użytkownika z 2026-09-28: „zostaw testy w daw nie robmy tego”.
+Dalsze próby w DAW i związany z nimi odsłuch wyłączono z bieżącego zadania.
+Nie traktujemy tego jako pozytywnego odbioru hostowego ani odsłuchowego.
 
 Kontrakt zmian API i hosta zatwierdzony przez użytkownika:
 [stage5_lifecycle_contract.md](stage5_lifecycle_contract.md).
@@ -121,9 +125,12 @@ Kontrakt zmian API i hosta zatwierdzony przez użytkownika:
   przy IR 512 / 4096 / 8192; budżet bloku 5333,33 us.
   To krótki pomiar syntetyczny, bez kosztu pozostałego projektu DAW
   (`build/stage5-timing-release.txt`), a nie gwarancja pracy realtime.
-- Zainstalowany Ableton nie udostępnił aktywnego połączenia Control Surface;
-  próba uruchomienia nie zwróciła okna dostępnego dla automatyzacji.
-  Testów w DAW i odsłuchu nie wykonano. Pełny odbiór etapu pozostaje otwarty.
+- Po początkowym braku połączenia uruchomiono Live 12.3.6 i załadowano VST3
+  z build-release (ścieżka potwierdzona w modułach procesu). Sprawdzono zmianę
+  parametrów z hosta i aktualizację GUI po ponownym otwarciu; host pokazał
+  latencję 4096 próbek przy 44,1 kHz. To wyłącznie częściowa próba integracji.
+  Playback, PDC w równoległych torach, render, save/load i odsłuch nie mają
+  pełnego odbioru; dalsze próby odwołano zgodnie z powyższą decyzją użytkownika.
 
 ## 1. Cel produktu i ocena stanu
 
