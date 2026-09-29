@@ -131,6 +131,16 @@ Kontrakt zmian API i hosta zatwierdzony przez użytkownika:
   latencję 4096 próbek przy 44,1 kHz. To wyłącznie częściowa próba integracji.
   Playback, PDC w równoległych torach, render, save/load i odsłuch nie mają
   pełnego odbioru; dalsze próby odwołano zgodnie z powyższą decyzją użytkownika.
+- Po późniejszej próbie użytkownika odnotowano defekt: PDC w torze równoległym
+  działa przy aktywnym EQ oraz przy wyłączeniu urządzenia w Live, ale nie działa
+  przy włączeniu przycisku „Bypass” w GUI MatchGEQ. Kod wcześniej zwracał
+  parametr „Bypass EQ” także jako specjalny `AudioProcessor::getBypassParameter`,
+  choć ten bypass zostawia Output Gain i ma inne znaczenie niż bypass całego
+  urządzenia. Poprawka usuwa specjalne mapowanie JUCE, pozostawiając parametr
+  `bypass` wśród 36 zwykłych parametrów hosta. To wymaga ponownej weryfikacji
+  w Live; testy automatyczne procesora same nie potwierdzają PDC hosta.
+  Debug VST3 i Release VST3 oraz cel testów procesora kompilują się po zmianie;
+  testów nie uruchomiono zgodnie z decyzją użytkownika o zakończeniu prób DAW.
 
 ## 1. Cel produktu i ocena stanu
 

@@ -458,11 +458,6 @@ void PluginProcessor::refreshEditorState()
     eqModel_.refreshPresentation();
 }
 
-juce::AudioProcessorParameter* PluginProcessor::getBypassParameter() const
-{
-    return &eqModel_.bypassParameter();
-}
-
 juce::AudioProcessorEditor* PluginProcessor::createEditor()
 {
     return new PluginEditorWrapper(*this);

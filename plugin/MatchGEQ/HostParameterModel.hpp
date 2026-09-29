@@ -27,7 +27,6 @@ public:
     void restore(const Values&);
     void refreshPresentation(); // Message thread only; never called by a parameter listener.
     juce::AudioParameterFloat& outputGain() const;
-    juce::AudioProcessorParameter& bypassParameter() const;
     std::array<float, eq_core::kNumBands> effectiveGains() const;
 
     void setBandGain(int bandIndex, float gainDb, SubscriberId excludeSubscriber = NoSubscriber) override;

@@ -244,11 +244,6 @@ juce::AudioParameterFloat& HostParameterModel::outputGain() const
     return *static_cast<juce::AudioParameterFloat*>(parameters_[kOutputGainIndex]);
 }
 
-juce::AudioProcessorParameter& HostParameterModel::bypassParameter() const
-{
-    return *parameters_[kBypassIndex];
-}
-
 std::array<float, eq_core::kNumBands> HostParameterModel::effectiveGains() const
 {
     const auto snapshot = values();

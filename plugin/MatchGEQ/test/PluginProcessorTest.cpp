@@ -482,7 +482,7 @@ TEST_F(PluginProcessorTest, HostParameterContractHasStableIdsRangesAndDefaults)
     EXPECT_EQ(parameter("freqLowBand").getLabel(), "Hz");
     EXPECT_NEAR(parameter("freqLowBand").getText(0.0f, 100).getFloatValue(), 20.0f, 0.1f);
     EXPECT_NEAR(parameter("freqHighBand").getText(1.0f, 100).getFloatValue(), 20000.0f, 0.1f);
-    EXPECT_EQ(processor->getBypassParameter(), &parameter("bypass"));
+    EXPECT_EQ(processor->getBypassParameter(), nullptr);
 }
 
 TEST_F(PluginProcessorTest, HostAndModelShareValuesWithoutEditor)
