@@ -107,6 +107,9 @@ std::unique_ptr<juce::XmlElement> serializeState(const PluginState& state)
     xml->setAttribute("irSize", state.irSize);
     xml->setAttribute("displayRangeDb", state.correctionLimitDb);
     xml->setAttribute("matchMode", state.matchMode == eq_core::MatchMode::AverageLR ? "averageLR" : "stereoPower");
+    xml->setAttribute(
+        "normalization",
+        state.normalization == eq_core::MatchNormalization::SpectralRms ? "spectralRms" : "bandMedian");
     auto* workflow = xml->createNewChildElement("Workflow");
     workflow->setAttribute("capturedDuration", state.capturedDuration);
     workflow->setAttribute("analysisFailed", state.analysisFailed ? 1 : 0);
@@ -164,6 +167,12 @@ std::optional<PluginState> parseState(const juce::XmlElement& xml)
         if (mode == "averageLR")
             state.matchMode = eq_core::MatchMode::AverageLR;
         else if (mode != "stereoPower")
+            return std::nullopt;
+
+        const auto normalization = xml.getStringAttribute("normalization", "bandMedian");
+        if (normalization == "spectralRms")
+            state.normalization = eq_core::MatchNormalization::SpectralRms;
+        else if (normalization != "bandMedian")
             return std::nullopt;
     }
     if (legacy) return state;

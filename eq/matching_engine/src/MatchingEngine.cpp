@@ -1,39 +1,92 @@
 #include "matching_engine/MatchingEngine.hpp"
 
+#include "eq_core/FrequencyTable.hpp"
 #include "matching_engine/BarkSmoother.hpp"
 #include "matching_engine/CorrectionMapper.hpp"
 #include "matching_engine/PerceptualWeighting.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <numeric>
+#include <span>
 #include <vector>
 
 namespace matching_engine
 {
+
+namespace
+{
+
+constexpr double kAnchorMinHz = 80.0;
+constexpr double kAnchorMaxHz = 12000.0;
+
+float median(std::span<float> values)
+{
+    const auto middle = values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2);
+    std::nth_element(values.begin(), middle, values.end());
+    if (values.size() % 2 == 0) return 0.5f * (*std::max_element(values.begin(), middle) + *middle);
+    return *middle;
+}
+
+float bandMedian(std::span<const float> difference, double binWidth)
+{
+    const double ratio = std::pow(2.0, 1.0 / 6.0);
+    const double bins = static_cast<double>(difference.size());
+    std::array<float, eq_core::kIsoFrequencies.size()> bandDifferences{};
+    size_t count = 0;
+    // Let each third-octave band contribute once, independent of how many FFT bins it contains.
+    for (const float centre : eq_core::kIsoFrequencies)
+    {
+        if (centre < kAnchorMinHz || centre > kAnchorMaxHz) continue;
+        const auto start = static_cast<size_t>(std::min(bins, std::ceil(centre / ratio / binWidth)));
+        const auto end = static_cast<size_t>(std::min(bins, std::floor(centre * ratio / binWidth) + 1.0));
+        if (start >= end) continue;
+        const auto band = difference.subspan(start, end - start);
+        const auto sum = std::accumulate(band.begin(), band.end(), 0.0);
+        bandDifferences[count++] = static_cast<float>(sum / static_cast<double>(band.size()));
+    }
+    if (count > 0) return median(std::span{bandDifferences}.first(count));
+
+    auto binsForMedian = std::vector<float>(difference.begin(), difference.end());
+    return median(binsForMedian);
+}
+
+float spectralRmsDifference(std::span<const float> reference, std::span<const float> target)
+{
+    const auto energyDb = [](std::span<const float> spectrum)
+    {
+        const double peak = *std::max_element(spectrum.begin(), spectrum.end());
+        const double relativePower = std::accumulate(
+            spectrum.begin(),
+            spectrum.end(),
+            0.0,
+            [peak](double sum, float db) { return sum + std::pow(10.0, (db - peak) / 10.0); });
+        return peak + 10.0 * std::log10(relativePower);
+    };
+    return static_cast<float>(energyDb(reference) - energyDb(target));
+}
+
+} // namespace
 
 std::array<float, 31> MatchingEngine::computeCorrection(
     const spectrum_analyzer::SpectrumData& reference,
     const spectrum_analyzer::SpectrumData& target,
     const Config& config) const
 {
-    // Step 1: Level-normalize then compute spectral difference (ref - target) per bin.
-    // Subtracting each spectrum's median removes global level offset so the correction
-    // reflects only timbral differences, not loudness differences.
-    auto median = [](std::vector<float> v) -> float
-    {
-        auto mid = v.begin() + static_cast<ptrdiff_t>(v.size() / 2);
-        std::nth_element(v.begin(), mid, v.end());
-        return *mid;
-    };
+    if (reference.fftSize <= 0 || !std::isfinite(reference.sampleRate) || reference.sampleRate <= 0.0 ||
+        reference.magnitudeDb.size() != static_cast<size_t>(reference.fftSize / 2 + 1) ||
+        target.magnitudeDb.size() != reference.magnitudeDb.size())
+        return {};
 
-    const float refMed = median(std::vector<float>(reference.magnitudeDb.begin(), reference.magnitudeDb.end()));
-    const float tgtMed = median(std::vector<float>(target.magnitudeDb.begin(), target.magnitudeDb.end()));
-
+    // Step 1: Remove the overall level difference before smoothing, weighting, or clipping.
     std::vector<float> diff(reference.magnitudeDb.size());
-    for (size_t i = 0; i < diff.size() && i < target.magnitudeDb.size(); ++i)
-    {
-        diff[i] = (reference.magnitudeDb[i] - refMed) - (target.magnitudeDb[i] - tgtMed);
-    }
+    for (size_t i = 0; i < diff.size(); ++i)
+        diff[i] = reference.magnitudeDb[i] - target.magnitudeDb[i];
+    const float anchorDb = config.useSpectralRms ? spectralRmsDifference(reference.magnitudeDb, target.magnitudeDb)
+                                                 : bandMedian(diff, reference.sampleRate / reference.fftSize);
+    for (float& value : diff)
+        value -= anchorDb;
 
     // Step 2: Bark-band smoothing
     BarkSmoother smoother(reference.fftSize, reference.sampleRate);

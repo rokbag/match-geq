@@ -14,6 +14,7 @@ class MatchingEngine
     {
         float maxCorrectionDb = 6.0f;
         float strength = 1.0f;
+        bool useSpectralRms = false;
     };
 
     std::array<float, 31> computeCorrection(const spectrum_analyzer::SpectrumData &reference,

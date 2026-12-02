@@ -76,6 +76,7 @@ private:
     juce::ComboBox irSizeCombo_;
     juce::Label matchModeLabel_;
     juce::ComboBox matchModeCombo_;
+    juce::TextButton normalizationButton_;
     eq_core::Subscription statusSubscription_;
 };
 

@@ -455,6 +455,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destination)
         const std::scoped_lock lock(analysisMutex_);
         state.correctionLimitDb = maxCorrectionDb_.load(std::memory_order_acquire);
         state.matchMode = getMatchMode();
+        state.normalization = getMatchNormalization();
         state.referenceFiles = referenceFiles_;
         state.capturedSpectrum = capturedSpectrum_;
         state.referenceSpectrum = refSpectrum_;
@@ -496,6 +497,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
         revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
         maxCorrectionDb_.store(restored->correctionLimitDb, std::memory_order_release);
         matchMode_.store(restored->matchMode, std::memory_order_release);
+        normalization_.store(restored->normalization, std::memory_order_release);
         referenceFiles_ = restored->referenceFiles;
         capturedAudio_.reset();
         capturedSpectrum_ = restored->capturedSpectrum;
@@ -611,22 +613,27 @@ void PluginProcessor::clearCapture()
     matchingStatus_.setCapturedDuration(0.0f);
 }
 
-void PluginProcessor::queueAnalysis(AnalysisKind kind, std::optional<eq_core::MatchMode> newMode)
+void PluginProcessor::queueAnalysis(
+    AnalysisKind kind,
+    std::optional<eq_core::MatchMode> newMode,
+    std::optional<eq_core::MatchNormalization> newNormalization)
 {
     AnalysisJob job;
     {
         const std::scoped_lock lock(analysisMutex_);
-        if (newMode)
-        {
-            if (matchMode_.exchange(*newMode, std::memory_order_acq_rel) == *newMode) return;
-            if ((!capturedAudio_ && !capturedSpectrum_) || audioCapture_.isCapturing()) return;
-        }
+        if (newMode && matchMode_.exchange(*newMode, std::memory_order_acq_rel) == *newMode) return;
+        if (newNormalization &&
+            normalization_.exchange(*newNormalization, std::memory_order_acq_rel) == *newNormalization)
+            return;
+        if ((newMode || newNormalization) && ((!capturedAudio_ && !capturedSpectrum_) || audioCapture_.isCapturing()))
+            return;
         job.kind = kind;
         job.revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
         job.sampleRate = capturedSpectrum_ ? capturedSpectrum_->power.sampleRate
                                            : (capturedAudio_ ? capturedSampleRate_ : audioCapture_.getSampleRate());
         job.maxCorrectionDb = maxCorrectionDb_.load(std::memory_order_acquire);
         job.matchMode = getMatchMode();
+        job.normalization = getMatchNormalization();
         job.capturedAudio = capturedAudio_;
         job.referenceFiles = referenceFiles_;
         job.capturedSpectrum = capturedSpectrum_;
@@ -795,7 +802,9 @@ std::array<float, eq_core::kNumBands> PluginProcessor::computeCorrection(
     const StereoSpectrum& target,
     const AnalysisJob& job) const
 {
-    const matching_engine::MatchingEngine::Config config{job.maxCorrectionDb, 1.0f};
+    const matching_engine::MatchingEngine::Config config{
+        .maxCorrectionDb = job.maxCorrectionDb,
+        .useSpectralRms = job.normalization == eq_core::MatchNormalization::SpectralRms};
     const auto usableChannels = [](const StereoSpectrum& spectrum)
     { return std::all_of(spectrum.channels.begin(), spectrum.channels.end(), isUsableSpectrum); };
     // A silent channel has no spectral shape to match; use combined power for that case.
@@ -834,6 +843,17 @@ void PluginProcessor::setMatchMode(eq_core::MatchMode mode)
 {
     if (mode != eq_core::MatchMode::StereoPower && mode != eq_core::MatchMode::AverageLR) return;
     queueAnalysis(AnalysisKind::Capture, mode);
+}
+
+eq_core::MatchNormalization PluginProcessor::getMatchNormalization() const
+{
+    return normalization_.load(std::memory_order_acquire);
+}
+
+void PluginProcessor::setMatchNormalization(eq_core::MatchNormalization method)
+{
+    if (method != eq_core::MatchNormalization::BandMedian && method != eq_core::MatchNormalization::SpectralRms) return;
+    queueAnalysis(AnalysisKind::Capture, std::nullopt, method);
 }
 
 bool PluginProcessor::needsStereoCapture() const

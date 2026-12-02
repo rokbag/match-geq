@@ -60,6 +60,8 @@ public:
     void applyCorrection() override;
     eq_core::MatchMode getMatchMode() const override;
     void setMatchMode(eq_core::MatchMode mode) override;
+    eq_core::MatchNormalization getMatchNormalization() const override;
+    void setMatchNormalization(eq_core::MatchNormalization method) override;
     bool needsStereoCapture() const override;
     void setMaxCorrectionDb(float maxDb) override;
     void removeReferenceFile(int index) override;
@@ -101,13 +103,17 @@ private:
         double sampleRate = 0.0;
         float maxCorrectionDb = 6.0f;
         eq_core::MatchMode matchMode = eq_core::MatchMode::StereoPower;
+        eq_core::MatchNormalization normalization = eq_core::MatchNormalization::BandMedian;
         std::shared_ptr<const CapturedAudio> capturedAudio;
         std::vector<std::filesystem::path> referenceFiles;
         std::shared_ptr<const StereoSpectrum> capturedSpectrum;
         std::shared_ptr<const StereoSpectrum> refSpectrum;
     };
 
-    void queueAnalysis(AnalysisKind kind, std::optional<eq_core::MatchMode> newMode = std::nullopt);
+    void queueAnalysis(
+        AnalysisKind kind,
+        std::optional<eq_core::MatchMode> newMode = std::nullopt,
+        std::optional<eq_core::MatchNormalization> newNormalization = std::nullopt);
     void runAnalysisWorker(std::stop_token stopToken);
     void processAnalysisJob(AnalysisJob job, std::stop_token stopToken);
     std::array<float, eq_core::kNumBands> computeCorrection(
@@ -175,6 +181,7 @@ private:
     std::atomic<int> activeIrSize_{fft_eq::FftEq::kDefaultBlockSize};
     std::atomic<float> maxCorrectionDb_{6.0f};
     std::atomic<eq_core::MatchMode> matchMode_{eq_core::MatchMode::StereoPower};
+    std::atomic<eq_core::MatchNormalization> normalization_{eq_core::MatchNormalization::BandMedian};
     std::atomic<bool> prepared_{false};
     std::atomic<double> dspSampleRate_{44100.0};
     std::atomic<bool> transportKnown_{false};

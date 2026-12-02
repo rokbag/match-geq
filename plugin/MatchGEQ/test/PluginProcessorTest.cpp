@@ -855,6 +855,55 @@ TEST_F(PluginProcessorTest, OlderMonoAnalysisKeepsAppliedGainsAndRequiresNewCapt
     EXPECT_FALSE(processor->needsStereoCapture());
 }
 
+TEST_F(PluginProcessorTest, NormalizationButtonRecalculatesWithoutApplyingAndRestoresSelection)
+{
+    using Method = eq_core::MatchNormalization;
+    using State = eq_core::IMatchingStatus::State;
+    juce::TemporaryFile reference(".wav");
+    writeReference(reference.getFile());
+    processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
+    capture(65536);
+    ASSERT_TRUE(waitForAnalysis());
+    ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    const auto median = processor->getMatchingStatus().getLastCorrection();
+    const auto duration = processor->getMatchingStatus().getCapturedDurationSeconds();
+
+    const std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());
+    auto* drawer = findComponent<gui::MatchDrawer>(*editor);
+    ASSERT_NE(drawer, nullptr);
+    auto* toggle = findButton(*drawer, "Zero: Median");
+    ASSERT_NE(toggle, nullptr);
+    processor->getEqModel().setBandGain(17, -3.0f);
+    toggle->onClick();
+    ASSERT_TRUE(waitForAnalysis());
+    ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    ASSERT_EQ(processor->getMatchNormalization(), Method::SpectralRms);
+    EXPECT_EQ(toggle->getButtonText(), "Zero: RMS");
+    const auto rms = processor->getMatchingStatus().getLastCorrection();
+    EXPECT_NE(rms, median);
+    EXPECT_FLOAT_EQ(processor->getMatchingStatus().getCapturedDurationSeconds(), duration);
+    EXPECT_FLOAT_EQ(processor->getEqModel().getBandGain(17), -3.0f);
+
+    juce::MemoryBlock saved;
+    processor->getStateInformation(saved);
+    toggle->onClick();
+    ASSERT_TRUE(waitForAnalysis());
+    ASSERT_EQ(processor->getMatchNormalization(), Method::BandMedian);
+    EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), median);
+
+    processor->setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    EXPECT_EQ(processor->getMatchNormalization(), Method::SpectralRms);
+    EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), rms);
+    EXPECT_FLOAT_EQ(processor->getEqModel().getBandGain(17), -3.0f);
+
+    const auto oldState = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    ASSERT_NE(oldState, nullptr);
+    oldState->removeAttribute("normalization");
+    juce::AudioProcessor::copyXmlToBinary(*oldState, saved);
+    processor->setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    EXPECT_EQ(processor->getMatchNormalization(), Method::BandMedian);
+}
+
 TEST_F(PluginProcessorTest, InvalidStateIsRejectedWithoutPartialChanges)
 {
     processor->getEqModel().setBandGain(17, 3.0f);
@@ -977,7 +1026,7 @@ TEST_F(PluginProcessorTest, InvalidSchemaIrAndSpectrumMetadataAreRejected)
     const auto original = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
     ASSERT_NE(original, nullptr);
     processor->getEqModel().setBandGain(0, 3.0f);
-    for (int corruption = 0; corruption < 9; ++corruption)
+    for (int corruption = 0; corruption < 10; ++corruption)
     {
         juce::XmlElement invalid(*original);
         auto* captureSpectrum = invalid.getChildByName("Workflow")->getChildByName("CaptureSpectrum");
@@ -991,6 +1040,7 @@ TEST_F(PluginProcessorTest, InvalidSchemaIrAndSpectrumMetadataAreRejected)
         if (corruption == 6) invalid.removeAttribute("strength");
         if (corruption == 7) invalid.setAttribute("matchMode", "unknown");
         if (corruption == 8) captureSpectrum->removeAttribute("rightBins");
+        if (corruption == 9) invalid.setAttribute("normalization", "unknown");
         juce::MemoryBlock binary;
         juce::AudioProcessor::copyXmlToBinary(invalid, binary);
         processor->setStateInformation(binary.getData(), static_cast<int>(binary.getSize()));

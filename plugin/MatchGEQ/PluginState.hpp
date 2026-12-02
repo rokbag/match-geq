@@ -18,6 +18,7 @@ struct PluginState
     int irSize = 4096;
     float correctionLimitDb = 6.0f;
     eq_core::MatchMode matchMode = eq_core::MatchMode::StereoPower;
+    eq_core::MatchNormalization normalization = eq_core::MatchNormalization::BandMedian;
     float capturedDuration = 0.0f;
     bool analysisFailed = false;
     std::vector<std::filesystem::path> referenceFiles;

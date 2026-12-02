@@ -11,6 +11,12 @@ enum class MatchMode
     AverageLR
 };
 
+enum class MatchNormalization
+{
+    BandMedian,
+    SpectralRms
+};
+
 class IMatchingController
 {
 public:
@@ -26,6 +32,8 @@ public:
     virtual void applyCorrection() = 0;
     virtual MatchMode getMatchMode() const = 0;
     virtual void setMatchMode(MatchMode mode) = 0;
+    virtual MatchNormalization getMatchNormalization() const = 0;
+    virtual void setMatchNormalization(MatchNormalization method) = 0;
     virtual bool needsStereoCapture() const = 0;
 
     // Max correction in dB applied by the matching engine (default 6.0).

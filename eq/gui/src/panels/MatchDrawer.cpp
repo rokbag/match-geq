@@ -78,6 +78,17 @@ MatchDrawer::MatchDrawer(
     };
     addAndMakeVisible(matchModeCombo_);
 
+    normalizationButton_.setTooltip(
+        "Zero reference: Band Median gives each band one vote. Spectral RMS uses total spectral energy.");
+    normalizationButton_.onClick = [this]()
+    {
+        using Method = eq_core::MatchNormalization;
+        controller_.setMatchNormalization(
+            controller_.getMatchNormalization() == Method::BandMedian ? Method::SpectralRms : Method::BandMedian);
+        updateStatusLabel();
+    };
+    addAndMakeVisible(normalizationButton_);
+
     // --- IR size ---
     irSizeLabel_.setText("IR:", juce::dontSendNotification);
     irSizeLabel_.setFont(juce::FontOptions(11.0f));
@@ -202,6 +213,8 @@ void MatchDrawer::updateStatusLabel()
     matchModeCombo_.setSelectedId(
         controller_.getMatchMode() == eq_core::MatchMode::AverageLR ? kAverageLRId : kStereoPowerId,
         juce::dontSendNotification);
+    normalizationButton_.setButtonText(
+        controller_.getMatchNormalization() == eq_core::MatchNormalization::SpectralRms ? "Zero: RMS" : "Zero: Median");
     applyButton_.setEnabled(state == State::Ready);
     analyzeRefsButton_.setEnabled(
         status_.getReferenceFileCount() > 0 && state != State::Learning && state != State::Analyzing);
@@ -339,6 +352,8 @@ void MatchDrawer::resized()
     irSizeCombo_.setBounds(irRow.removeFromRight(72));
     irRow.removeFromRight(4);
     irSizeLabel_.setBounds(irRow.removeFromRight(22));
+    irRow.removeFromRight(8);
+    normalizationButton_.setBounds(irRow);
     b.removeFromBottom(4);
 
     // --- Apply Match ---

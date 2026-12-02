@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <vector>
 
 using namespace matching_engine;
 
@@ -69,6 +70,60 @@ TEST(MatchingEngineTest, GlobalLevelDifferenceProducesZeroCorrection)
     {
         EXPECT_NEAR(correction[i], 0.0f, 0.01f) << "band " << i;
     }
+}
+
+TEST(MatchingEngineTest, CentresCorrectionByBandAndIgnoresInputHeadroom)
+{
+    constexpr int fftSize = 65536;
+    constexpr double sampleRate = 44100.0;
+    constexpr float headroomDb = 5.0f;
+    constexpr int midBand = 17; // 1 kHz
+    constexpr int highBand = 26; // 8 kHz
+
+    const spectrum_analyzer::SpectrumData target{std::vector<float>(fftSize / 2 + 1, -20.0f), sampleRate, fftSize};
+    auto reference = target;
+    std::fill(reference.magnitudeDb.begin(), reference.magnitudeDb.end(), -12.0f);
+    setRange(reference, 65.0f, 3500.0f, -18.0f);
+
+    auto quieter = target;
+    for (float& value : quieter.magnitudeDb)
+        value -= headroomDb;
+
+    const MatchingEngine engine;
+    const MatchingEngine::Config config{12.0f, 1.0f};
+    const auto correction = engine.computeCorrection(reference, target, config);
+    const auto quietCorrection = engine.computeCorrection(reference, quieter, config);
+
+    // The +2 dB region contains most anchor bands, despite having fewer FFT bins.
+    EXPECT_NEAR(correction[midBand], 0.0f, 0.01f);
+    EXPECT_NEAR(correction[highBand], 6.0f, 0.01f);
+    for (size_t band = 0; band < correction.size(); ++band)
+        EXPECT_NEAR(quietCorrection[band], correction[band], 0.01f) << "band " << band;
+}
+
+TEST(MatchingEngineTest, SpectralRmsUsesTotalEnergyAndIgnoresInputHeadroom)
+{
+    constexpr int fftSize = 65536;
+    constexpr double sampleRate = 44100.0;
+    constexpr int midBand = 17; // 1 kHz
+    spectrum_analyzer::SpectrumData target{std::vector<float>(fftSize / 2 + 1, -60.0f), sampleRate, fftSize};
+    setRange(target, 40.0f, 90.0f, -6.0f);
+    auto reference = target;
+    setRange(reference, 40.0f, 90.0f, 0.0f);
+    auto quieter = target;
+    for (float& value : quieter.magnitudeDb)
+        value -= 5.0f;
+
+    const MatchingEngine engine;
+    const MatchingEngine::Config config{.maxCorrectionDb = 12.0f, .useSpectralRms = true};
+    const auto correction = engine.computeCorrection(reference, target, config);
+    const auto quietCorrection = engine.computeCorrection(reference, quieter, config);
+
+    const auto median = engine.computeCorrection(reference, target, {});
+    EXPECT_NEAR(median[midBand], 0.0f, 0.01f);
+    EXPECT_NEAR(correction[midBand], -6.0f, 0.01f);
+    for (size_t band = 0; band < correction.size(); ++band)
+        EXPECT_NEAR(quietCorrection[band], correction[band], 0.01f) << "band " << band;
 }
 
 TEST(MatchingEngineTest, CorrectionRespectsSoftClip)
