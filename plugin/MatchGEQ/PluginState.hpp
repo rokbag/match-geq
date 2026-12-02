@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HostParameterModel.hpp"
+#include "eq_core/IMatchingController.hpp"
 #include "spectrum_analyzer/SpectrumData.hpp"
 
 #include <filesystem>
@@ -16,11 +17,12 @@ struct PluginState
     HostParameterModel::Values parameters{};
     int irSize = 4096;
     float correctionLimitDb = 6.0f;
+    eq_core::MatchMode matchMode = eq_core::MatchMode::StereoPower;
     float capturedDuration = 0.0f;
     bool analysisFailed = false;
     std::vector<std::filesystem::path> referenceFiles;
-    std::shared_ptr<const spectrum_analyzer::SpectrumData> capturedSpectrum;
-    std::shared_ptr<const spectrum_analyzer::SpectrumData> referenceSpectrum;
+    std::shared_ptr<const spectrum_analyzer::StereoSpectrum> capturedSpectrum;
+    std::shared_ptr<const spectrum_analyzer::StereoSpectrum> referenceSpectrum;
     std::optional<std::array<float, eq_core::kNumBands>> correction;
 };
 

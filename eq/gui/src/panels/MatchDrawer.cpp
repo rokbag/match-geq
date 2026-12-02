@@ -10,6 +10,8 @@ static constexpr int kBtnW = 60;
 static constexpr int kRowH = 18;
 static constexpr int kRowGap = 2;
 static constexpr int kXBtnW = 16;
+static constexpr int kStereoPowerId = 1;
+static constexpr int kAverageLRId = 2;
 
 static juce::String truncateName(const juce::String& name, int maxChars)
 {
@@ -58,6 +60,23 @@ MatchDrawer::MatchDrawer(
     applyButton_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF0090B0));
     applyButton_.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
     addAndMakeVisible(applyButton_);
+
+    matchModeLabel_.setText("Analysis", juce::dontSendNotification);
+    matchModeLabel_.setFont(juce::FontOptions(11.0f));
+    matchModeLabel_.setColour(juce::Label::textColourId, colors::kTextSecondary);
+    addAndMakeVisible(matchModeLabel_);
+    matchModeCombo_.addItem("Stereo Power", kStereoPowerId);
+    matchModeCombo_.addItem("Average L/R", kAverageLRId);
+    matchModeCombo_.setTooltip(
+        "Stereo Power averages channel power before matching. Average L/R averages the two corrections. "
+        "Apply Match commits the selected result. Older captures need a new Learn to change modes.");
+    matchModeCombo_.onChange = [this]()
+    {
+        const auto id = matchModeCombo_.getSelectedId();
+        if (id == kStereoPowerId) controller_.setMatchMode(eq_core::MatchMode::StereoPower);
+        if (id == kAverageLRId) controller_.setMatchMode(eq_core::MatchMode::AverageLR);
+    };
+    addAndMakeVisible(matchModeCombo_);
 
     // --- IR size ---
     irSizeLabel_.setText("IR:", juce::dontSendNotification);
@@ -180,6 +199,9 @@ void MatchDrawer::updateStatusLabel()
 {
     using State = eq_core::IMatchingStatus::State;
     const auto state = status_.getState();
+    matchModeCombo_.setSelectedId(
+        controller_.getMatchMode() == eq_core::MatchMode::AverageLR ? kAverageLRId : kStereoPowerId,
+        juce::dontSendNotification);
     applyButton_.setEnabled(state == State::Ready);
     analyzeRefsButton_.setEnabled(
         status_.getReferenceFileCount() > 0 && state != State::Learning && state != State::Analyzing);
@@ -196,8 +218,15 @@ void MatchDrawer::updateStatusLabel()
             statusLabel_.setText("Learning...", juce::dontSendNotification);
             break;
         case State::Captured:
-            statusLabel_.setText(
-                juce::String(status_.getCapturedDurationSeconds(), 1) + "s captured", juce::dontSendNotification);
+            if (controller_.needsStereoCapture())
+            {
+                statusLabel_.setText("Learn again", juce::dontSendNotification);
+                statusLabel_.setTooltip(
+                    "This session saved a mono spectrum. Capture the target again to use stereo matching.");
+            }
+            else
+                statusLabel_.setText(
+                    juce::String(status_.getCapturedDurationSeconds(), 1) + "s captured", juce::dontSendNotification);
             break;
         case State::Analyzing:
             statusLabel_.setText("Analyzing...", juce::dontSendNotification);
@@ -314,6 +343,11 @@ void MatchDrawer::resized()
 
     // --- Apply Match ---
     applyButton_.setBounds(b.removeFromBottom(26));
+    b.removeFromBottom(3);
+
+    auto matchModeRow = b.removeFromBottom(22);
+    matchModeLabel_.setBounds(matchModeRow.removeFromLeft(55));
+    matchModeCombo_.setBounds(matchModeRow);
     b.removeFromBottom(3);
 
     // --- Section separator 2 ---

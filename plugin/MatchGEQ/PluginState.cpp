@@ -6,7 +6,7 @@
 namespace
 {
 
-constexpr int kSchemaVersion = 1;
+constexpr int kSchemaVersion = 2;
 constexpr int kAnalysisFftSize = 65536;
 constexpr int kSpectrumBins = kAnalysisFftSize / 2 + 1;
 
@@ -55,22 +55,42 @@ std::optional<std::vector<float>> decodeFloats(const juce::String& text, int cou
 void writeSpectrum(
     juce::XmlElement& parent,
     const juce::String& name,
-    const std::shared_ptr<const spectrum_analyzer::SpectrumData>& spectrum)
+    const std::shared_ptr<const spectrum_analyzer::StereoSpectrum>& spectrum)
 {
     if (!spectrum) return;
     auto* xml = parent.createNewChildElement(name);
-    xml->setAttribute("fftSize", spectrum->fftSize);
-    xml->setAttribute("sampleRate", spectrum->sampleRate);
-    xml->setAttribute("bins", encodeFloats(spectrum->magnitudeDb));
+    xml->setAttribute("fftSize", spectrum->power.fftSize);
+    xml->setAttribute("sampleRate", spectrum->power.sampleRate);
+    xml->setAttribute("bins", encodeFloats(spectrum->power.magnitudeDb));
+    if (spectrum->hasChannels())
+    {
+        xml->setAttribute("leftBins", encodeFloats(spectrum->channels[0].magnitudeDb));
+        xml->setAttribute("rightBins", encodeFloats(spectrum->channels[1].magnitudeDb));
+    }
 }
 
-std::optional<spectrum_analyzer::SpectrumData> readSpectrum(const juce::XmlElement& xml)
+std::optional<spectrum_analyzer::StereoSpectrum> readSpectrum(const juce::XmlElement& xml, bool supportsStereo)
 {
     const auto fftSize = number(xml, "fftSize", 0, kAnalysisFftSize, kAnalysisFftSize, true);
     const auto rate = number(xml, "sampleRate", 0, 1, 768000, true);
-    const auto bins = decodeFloats(xml.getStringAttribute("bins"), kSpectrumBins);
+    auto bins = decodeFloats(xml.getStringAttribute("bins"), kSpectrumBins);
     if (!fftSize || !rate || !bins) return std::nullopt;
-    return spectrum_analyzer::SpectrumData{*bins, *rate, kAnalysisFftSize};
+    spectrum_analyzer::StereoSpectrum result;
+    result.power = {std::move(*bins), *rate, kAnalysisFftSize};
+
+    const bool hasLeft = xml.hasAttribute("leftBins");
+    const bool hasRight = xml.hasAttribute("rightBins");
+    if (hasLeft != hasRight || (hasLeft && !supportsStereo)) return std::nullopt;
+    if (hasLeft)
+    {
+        auto left = decodeFloats(xml.getStringAttribute("leftBins"), kSpectrumBins);
+        auto right = decodeFloats(xml.getStringAttribute("rightBins"), kSpectrumBins);
+        if (!left || !right) return std::nullopt;
+        result.channels = {
+            spectrum_analyzer::SpectrumData{std::move(*left), *rate, kAnalysisFftSize},
+            spectrum_analyzer::SpectrumData{std::move(*right), *rate, kAnalysisFftSize}};
+    }
+    return result;
 }
 
 } // namespace
@@ -86,6 +106,7 @@ std::unique_ptr<juce::XmlElement> serializeState(const PluginState& state)
         xml->setAttribute(HostParameterModel::parameterId(index), static_cast<double>(state.parameters[index]));
     xml->setAttribute("irSize", state.irSize);
     xml->setAttribute("displayRangeDb", state.correctionLimitDb);
+    xml->setAttribute("matchMode", state.matchMode == eq_core::MatchMode::AverageLR ? "averageLR" : "stereoPower");
     auto* workflow = xml->createNewChildElement("Workflow");
     workflow->setAttribute("capturedDuration", state.capturedDuration);
     workflow->setAttribute("analysisFailed", state.analysisFailed ? 1 : 0);
@@ -108,9 +129,10 @@ std::optional<PluginState> parseState(const juce::XmlElement& xml)
 {
     if (!xml.hasTagName("MatchGEQ")) return std::nullopt;
     const auto version = number(xml, "schemaVersion", 0, 0, kSchemaVersion);
-    if (!version || (*version != 0 && *version != kSchemaVersion)) return std::nullopt;
+    if (!version || (*version != 0 && *version != 1 && *version != kSchemaVersion)) return std::nullopt;
     const bool legacy = !xml.hasAttribute("schemaVersion");
-    if (!legacy && *version != kSchemaVersion) return std::nullopt;
+    if (!legacy && *version == 0) return std::nullopt;
+    const bool supportsStereo = *version == kSchemaVersion;
     PluginState state;
     for (int index = 0; index < HostParameterModel::kParameterCount; ++index)
     {
@@ -136,6 +158,14 @@ std::optional<PluginState> parseState(const juce::XmlElement& xml)
         return std::nullopt;
     state.irSize = static_cast<int>(*irSize);
     state.correctionLimitDb = static_cast<float>(*limit);
+    if (supportsStereo)
+    {
+        const auto mode = xml.getStringAttribute("matchMode");
+        if (mode == "averageLR")
+            state.matchMode = eq_core::MatchMode::AverageLR;
+        else if (mode != "stereoPower")
+            return std::nullopt;
+    }
     if (legacy) return state;
 
     const auto* workflow = xml.getChildByName("Workflow");
@@ -157,11 +187,11 @@ std::optional<PluginState> parseState(const juce::XmlElement& xml)
         }
         else if (child->hasTagName("CaptureSpectrum") || child->hasTagName("ReferenceSpectrum"))
         {
-            auto spectrum = readSpectrum(*child);
+            auto spectrum = readSpectrum(*child, supportsStereo);
             if (!spectrum) return std::nullopt;
             auto& destination = child->hasTagName("CaptureSpectrum") ? state.capturedSpectrum : state.referenceSpectrum;
             if (destination) return std::nullopt;
-            destination = std::make_shared<const spectrum_analyzer::SpectrumData>(std::move(*spectrum));
+            destination = std::make_shared<const spectrum_analyzer::StereoSpectrum>(std::move(*spectrum));
         }
         else if (child->hasTagName("Correction"))
         {
@@ -179,7 +209,7 @@ std::optional<PluginState> parseState(const juce::XmlElement& xml)
     }
     if (state.referenceSpectrum && state.referenceFiles.empty()) return std::nullopt;
     if (state.capturedSpectrum && state.referenceSpectrum &&
-        state.capturedSpectrum->sampleRate != state.referenceSpectrum->sampleRate)
+        state.capturedSpectrum->power.sampleRate != state.referenceSpectrum->power.sampleRate)
         return std::nullopt;
     if (state.correction && (!state.capturedSpectrum || !state.referenceSpectrum || state.analysisFailed))
         return std::nullopt;

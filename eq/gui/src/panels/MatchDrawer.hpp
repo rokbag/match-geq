@@ -74,6 +74,8 @@ private:
     // Controls
     juce::Label irSizeLabel_;
     juce::ComboBox irSizeCombo_;
+    juce::Label matchModeLabel_;
+    juce::ComboBox matchModeCombo_;
     eq_core::Subscription statusSubscription_;
 };
 

@@ -58,6 +58,9 @@ public:
     void clearCapture() override;
     void analyzeReferences() override;
     void applyCorrection() override;
+    eq_core::MatchMode getMatchMode() const override;
+    void setMatchMode(eq_core::MatchMode mode) override;
+    bool needsStereoCapture() const override;
     void setMaxCorrectionDb(float maxDb) override;
     void removeReferenceFile(int index) override;
 
@@ -88,21 +91,29 @@ private:
         References
     };
 
+    using CapturedAudio = std::array<std::vector<float>, 2>;
+    using StereoSpectrum = spectrum_analyzer::StereoSpectrum;
+
     struct AnalysisJob
     {
         AnalysisKind kind = AnalysisKind::Capture;
         std::uint64_t revision = 0;
         double sampleRate = 0.0;
         float maxCorrectionDb = 6.0f;
-        std::shared_ptr<const std::vector<float>> capturedAudio;
+        eq_core::MatchMode matchMode = eq_core::MatchMode::StereoPower;
+        std::shared_ptr<const CapturedAudio> capturedAudio;
         std::vector<std::filesystem::path> referenceFiles;
-        std::shared_ptr<const spectrum_analyzer::SpectrumData> capturedSpectrum;
-        std::shared_ptr<const spectrum_analyzer::SpectrumData> refSpectrum;
+        std::shared_ptr<const StereoSpectrum> capturedSpectrum;
+        std::shared_ptr<const StereoSpectrum> refSpectrum;
     };
 
-    void queueAnalysis(AnalysisKind kind);
+    void queueAnalysis(AnalysisKind kind, std::optional<eq_core::MatchMode> newMode = std::nullopt);
     void runAnalysisWorker(std::stop_token stopToken);
     void processAnalysisJob(AnalysisJob job, std::stop_token stopToken);
+    std::array<float, eq_core::kNumBands> computeCorrection(
+        const StereoSpectrum& reference,
+        const StereoSpectrum& target,
+        const AnalysisJob&) const;
 
     // --- Matching status ---
     class MatchingStatus : public eq_core::IMatchingStatus
@@ -155,14 +166,15 @@ private:
 
     MatchingStatus matchingStatus_;
     std::vector<std::filesystem::path> referenceFiles_;
-    std::shared_ptr<const std::vector<float>> capturedAudio_;
+    std::shared_ptr<const CapturedAudio> capturedAudio_;
     double capturedSampleRate_ = 0.0; // Protected by analysisMutex_; belongs to capturedAudio_.
-    std::shared_ptr<const spectrum_analyzer::SpectrumData> capturedSpectrum_;
-    std::shared_ptr<const spectrum_analyzer::SpectrumData> refSpectrum_;
+    std::shared_ptr<const StereoSpectrum> capturedSpectrum_;
+    std::shared_ptr<const StereoSpectrum> refSpectrum_;
 
     std::atomic<int> irSize_{fft_eq::FftEq::kDefaultBlockSize};
     std::atomic<int> activeIrSize_{fft_eq::FftEq::kDefaultBlockSize};
     std::atomic<float> maxCorrectionDb_{6.0f};
+    std::atomic<eq_core::MatchMode> matchMode_{eq_core::MatchMode::StereoPower};
     std::atomic<bool> prepared_{false};
     std::atomic<double> dspSampleRate_{44100.0};
     std::atomic<bool> transportKnown_{false};
@@ -171,7 +183,6 @@ private:
     std::mutex dspControlMutex_;
     std::array<float, eq_core::kNumBands> designedGains_{};
     bool hasDesignedGains_ = false;
-    std::vector<float> monoMixBuffer_{1, 0.0f};
     std::array<std::vector<float>, fft_eq::FftEq::kMaxChannels> dryDelay_;
     juce::AudioBuffer<float> delayedDryScratch_{fft_eq::FftEq::kMaxChannels, 1};
     int dryDelayWritePos_ = 0;
@@ -180,7 +191,7 @@ private:
     static constexpr int kBypassTransitionSamples = 128;
 
     // Thread ownership:
-    // - the audio callback owns FftEq's mutable DSP state, monoMixBuffer_,
+    // - the audio callback owns FftEq's mutable DSP state,
     //   dryDelay_, delayedDryScratch_, dryDelayWritePos_, bypassMix_, and outputGainSmoother_;
     // - dspControlMutex_ serializes filter design, prepare, IR changes, and recall;
     //   realtime processAudio never takes it; offline rendering may design synchronously;
@@ -192,7 +203,7 @@ private:
     // - analysisWorker_ alone uses the analyzer/loader/engine and publishes results;
     // - analysisMutex_ protects the input/result snapshots and job revision;
     // - MatchingStatus protects its presentation snapshot independently.
-    std::mutex analysisMutex_;
+    mutable std::mutex analysisMutex_;
     std::condition_variable_any analysisCondition_;
     std::optional<AnalysisJob> pendingAnalysis_;
     std::uint64_t nextAnalysisRevision_ = 0;

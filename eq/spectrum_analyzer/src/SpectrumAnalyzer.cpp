@@ -72,6 +72,25 @@ SpectrumData SpectrumAnalyzer::analyze(std::span<const float> audioData, double 
     return result;
 }
 
+StereoSpectrum SpectrumAnalyzer::analyzeStereo(
+    std::span<const float> left,
+    std::span<const float> right,
+    double sampleRate) const
+{
+    if (left.size() != right.size() || left.size() < static_cast<size_t>(fftSize_)) return {};
+
+    StereoSpectrum result;
+    result.channels = {analyze(left, sampleRate), analyze(right, sampleRate)};
+    result.power = result.channels[0];
+    for (size_t bin = 0; bin < result.power.magnitudeDb.size(); ++bin)
+    {
+        const double leftPower = std::pow(10.0, result.channels[0].magnitudeDb[bin] / 10.0);
+        const double rightPower = std::pow(10.0, result.channels[1].magnitudeDb[bin] / 10.0);
+        result.power.magnitudeDb[bin] = static_cast<float>(10.0 * std::log10(0.5 * (leftPower + rightPower)));
+    }
+    return result;
+}
+
 SpectrumData SpectrumAnalyzer::average(std::span<const SpectrumData> spectra)
 {
     if (spectra.empty()) return {};
@@ -110,6 +129,39 @@ SpectrumData SpectrumAnalyzer::average(std::span<const SpectrumData> spectra)
         db /= n;
     }
 
+    return result;
+}
+
+StereoSpectrum SpectrumAnalyzer::averageStereo(std::vector<StereoSpectrum> spectra)
+{
+    constexpr float noiseFloorDb = -200.0f;
+    std::vector<SpectrumData> powerSpectra;
+    std::array<std::vector<SpectrumData>, 2> channelSpectra;
+    for (auto& spectrum : spectra)
+    {
+        if (!spectrum.hasChannels()) return {};
+        powerSpectra.push_back(std::move(spectrum.power));
+        for (size_t channel = 0; channel < channelSpectra.size(); ++channel)
+        {
+            auto& channelSpectrum = spectrum.channels[channel];
+            if (*std::max_element(channelSpectrum.magnitudeDb.begin(), channelSpectrum.magnitudeDb.end()) >
+                noiseFloorDb)
+                channelSpectra[channel].push_back(std::move(channelSpectrum));
+        }
+    }
+
+    StereoSpectrum result;
+    result.power = average(powerSpectra);
+    for (size_t channel = 0; channel < channelSpectra.size(); ++channel)
+    {
+        if (channelSpectra[channel].empty())
+            result.channels[channel] = {
+                std::vector<float>(result.power.magnitudeDb.size(), noiseFloorDb),
+                result.power.sampleRate,
+                result.power.fftSize};
+        else
+            result.channels[channel] = average(channelSpectra[channel]);
+    }
     return result;
 }
 

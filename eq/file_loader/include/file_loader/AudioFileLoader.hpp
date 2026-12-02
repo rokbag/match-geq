@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <vector>
 
@@ -16,6 +17,13 @@ class AudioFileLoader
     };
 
     LoadedAudio load(const juce::File &file, double targetSampleRate) const;
+    struct LoadedStereo
+    {
+        std::array<std::vector<float>, 2> channels;
+        double sampleRate = 0.0;
+    };
+
+    LoadedStereo loadStereo(const juce::File& file, double targetSampleRate) const;
     static bool isSupported(const juce::File &file);
 };
 

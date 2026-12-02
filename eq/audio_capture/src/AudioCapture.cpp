@@ -11,7 +11,8 @@ void AudioCapture::prepare(double sampleRate, int maxDurationSeconds)
     stopCapture();
     sampleRate_.store(sampleRate, std::memory_order_release);
     maxSamples_ = static_cast<int>(sampleRate * maxDurationSeconds);
-    buffer_.resize(static_cast<size_t>(maxSamples_), 0.0f);
+    for (auto& channel : channels_)
+        channel.resize(static_cast<size_t>(maxSamples_), 0.0f);
     writePosition_.store(0);
 }
 
@@ -42,8 +43,12 @@ bool AudioCapture::isCapturing() const
 
 void AudioCapture::writeSamples(const float *data, int numSamples)
 {
-    if (data == nullptr || numSamples <= 0 || !capturing_.load(std::memory_order_acquire))
-        return;
+    writeSamples(data, data, numSamples);
+}
+
+void AudioCapture::writeSamples(const float* left, const float* right, int numSamples)
+{
+    if (left == nullptr || right == nullptr || numSamples <= 0 || !capturing_.load(std::memory_order_acquire)) return;
 
     activeWriters_.fetch_add(1, std::memory_order_seq_cst);
     const auto finishWrite = [this]()
@@ -66,14 +71,22 @@ void AudioCapture::writeSamples(const float *data, int numSamples)
         return;
     }
 
-    std::memcpy(buffer_.data() + pos, data, static_cast<size_t>(toWrite) * sizeof(float));
+    const auto bytes = static_cast<size_t>(toWrite) * sizeof(float);
+    std::memcpy(channels_[0].data() + pos, left, bytes);
+    std::memcpy(channels_[1].data() + pos, right, bytes);
     writePosition_.store(pos + toWrite, std::memory_order_release);
     finishWrite();
 }
 
 std::span<const float> AudioCapture::getCapturedAudio() const
 {
-    return {buffer_.data(), static_cast<size_t>(writePosition_.load())};
+    return getCapturedStereo()[0];
+}
+
+std::array<std::span<const float>, 2> AudioCapture::getCapturedStereo() const
+{
+    const auto size = static_cast<size_t>(writePosition_.load());
+    return {std::span{channels_[0].data(), size}, std::span{channels_[1].data(), size}};
 }
 
 float AudioCapture::getCapturedDurationSeconds() const

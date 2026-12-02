@@ -15,10 +15,12 @@ class SpectrumAnalyzer
     void setFftSize(int fftSize);
 
     SpectrumData analyze(std::span<const float> audioData, double sampleRate) const;
+    StereoSpectrum analyzeStereo(std::span<const float> left, std::span<const float> right, double sampleRate) const;
 
     static SpectrumData average(std::span<const SpectrumData> spectra);
+    static StereoSpectrum averageStereo(std::vector<StereoSpectrum> spectra);
 
-  private:
+private:
     int fftSize_;
 };
 

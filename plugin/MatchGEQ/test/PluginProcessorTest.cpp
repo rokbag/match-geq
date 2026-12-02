@@ -24,6 +24,25 @@ namespace
 
 constexpr double kSampleRate = 44100.0;
 
+bool writeTestWav(const juce::File& destination, const juce::AudioBuffer<float>& audio)
+{
+    juce::TemporaryFile temporary(destination);
+    std::unique_ptr<juce::OutputStream> stream = temporary.getFile().createOutputStream();
+    if (!stream) return false;
+
+    juce::WavAudioFormat format;
+    auto writer = format.createWriterFor(
+        stream,
+        juce::AudioFormatWriterOptions{}
+            .withSampleRate(kSampleRate)
+            .withNumChannels(audio.getNumChannels())
+            .withBitsPerSample(24));
+    if (!writer || !writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples())) return false;
+
+    writer.reset();
+    return temporary.overwriteTargetFileWithTemporary();
+}
+
 struct ImpulseResult
 {
     int peakPosition = -1;
@@ -669,6 +688,173 @@ TEST_F(PluginProcessorTest, SavedMatchingCanBeReusedWhenReferenceFileIsMissing)
         EXPECT_NEAR(processor->getEqModel().getBandGain(band), correction[band], 0.051f);
 }
 
+TEST_F(PluginProcessorTest, StereoMatchModesKeepSignalWhenChannelsHaveOppositePolarity)
+{
+    using Mode = eq_core::MatchMode;
+    using State = eq_core::IMatchingStatus::State;
+    juce::TemporaryFile reference(".wav");
+    writeReference(reference.getFile());
+    processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
+    constexpr int samples = 65536;
+    constexpr double phaseStep = 2.0 * std::numbers::pi * 1000.0 / kSampleRate;
+    std::array<float, 31> inPhaseCorrection{};
+    for (const float polarity : {1.0f, -1.0f})
+    {
+        processor->setMatchMode(Mode::StereoPower);
+        juce::AudioBuffer<float> audio(2, samples);
+        for (int sample = 0; sample < samples; ++sample)
+        {
+            const auto value = static_cast<float>(0.1 * std::sin(phaseStep * sample));
+            audio.setSample(0, sample, value);
+            audio.setSample(1, sample, polarity * value);
+        }
+        processor->toggleLearn();
+        juce::MidiBuffer midi;
+        processor->processBlock(audio, midi);
+        processor->toggleLearn();
+        ASSERT_TRUE(waitForAnalysis());
+        ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+        const auto power = processor->getMatchingStatus().getLastCorrection();
+        if (polarity > 0)
+            inPhaseCorrection = power;
+        else
+            EXPECT_EQ(power, inPhaseCorrection);
+
+        processor->setMatchMode(Mode::AverageLR);
+        ASSERT_TRUE(waitForAnalysis());
+        ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+        EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), power);
+    }
+}
+
+TEST_F(PluginProcessorTest, SwitchingStereoMatchModeUpdatesSuggestionAndSurvivesRecall)
+{
+    using Mode = eq_core::MatchMode;
+    using State = eq_core::IMatchingStatus::State;
+    constexpr int band = 17;
+    constexpr int length = 65536;
+    const auto stereoSignal = [&](float rightBoost)
+    {
+        std::mt19937 generator(12345);
+        std::uniform_real_distribution<float> noise(-0.05f, 0.05f);
+        const auto filterShape = juce::dsp::IIR::Coefficients<float>::makeBandPass(kSampleRate, 1000.0f, 4.0f);
+        juce::AudioBuffer<float> audio(2, length);
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            juce::dsp::IIR::Filter<float> filter(filterShape);
+            const float boost = channel == 0 ? 2.0f : rightBoost;
+            for (int sample = 0; sample < length; ++sample)
+            {
+                const float value = noise(generator);
+                audio.setSample(channel, sample, value + boost * filter.processSample(value));
+            }
+        }
+        return audio;
+    };
+
+    juce::MemoryBlock saved;
+    std::array<float, 31> power{};
+    std::array<float, 31> averaged{};
+    {
+        juce::TemporaryFile reference(".wav");
+        ASSERT_TRUE(writeTestWav(reference.getFile(), stereoSignal(4.0f)));
+        processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
+        auto audio = stereoSignal(0.0f);
+        juce::MidiBuffer midi;
+        processor->toggleLearn();
+        processor->processBlock(audio, midi);
+        processor->toggleLearn();
+        ASSERT_TRUE(waitForAnalysis());
+        ASSERT_EQ(processor->getMatchMode(), Mode::StereoPower);
+        ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+        power = processor->getMatchingStatus().getLastCorrection();
+
+        const std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());
+        auto* drawer = findComponent<gui::MatchDrawer>(*editor);
+        ASSERT_NE(drawer, nullptr);
+        const auto& children = drawer->getChildren();
+        const auto modeSelector = std::find_if(
+            children.begin(),
+            children.end(),
+            [](auto* child)
+            {
+                const auto* box = dynamic_cast<juce::ComboBox*>(child);
+                return box && box->getItemText(0) == "Stereo Power";
+            });
+        ASSERT_NE(modeSelector, children.end());
+        auto* combo = static_cast<juce::ComboBox*>(*modeSelector);
+        EXPECT_EQ(combo->getText(), "Stereo Power");
+        processor->getEqModel().setBandGain(band, -3.0f);
+        const auto capturedDuration = processor->getMatchingStatus().getCapturedDurationSeconds();
+        combo->setSelectedItemIndex(1, juce::sendNotificationSync);
+        ASSERT_TRUE(waitForAnalysis());
+        ASSERT_EQ(processor->getMatchMode(), Mode::AverageLR);
+        ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+        averaged = processor->getMatchingStatus().getLastCorrection();
+        // The left channel already matches. The right reaches the +6 dB limit before averaging.
+        EXPECT_NEAR(averaged[band], 3.0f, 0.05f);
+        EXPECT_GT(power[band], averaged[band] + 1.0f);
+        EXPECT_FLOAT_EQ(processor->getMatchingStatus().getCapturedDurationSeconds(), capturedDuration);
+        EXPECT_FLOAT_EQ(processor->getEqModel().getBandGain(band), -3.0f);
+        processor->applyCorrection();
+        EXPECT_NEAR(processor->getEqModel().getBandGain(band), averaged[band], 0.051f);
+        processor->getStateInformation(saved);
+    }
+
+    processor->clearCapture();
+    processor->clearReferenceFiles();
+    processor->setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    ASSERT_EQ(processor->getMatchMode(), Mode::AverageLR);
+    ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), averaged);
+    processor->setMatchMode(Mode::StereoPower);
+    ASSERT_TRUE(waitForAnalysis());
+    ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), power);
+    EXPECT_NEAR(processor->getEqModel().getBandGain(band), averaged[band], 0.051f);
+}
+
+TEST_F(PluginProcessorTest, OlderMonoAnalysisKeepsAppliedGainsAndRequiresNewCaptureToSwitchModes)
+{
+    using State = eq_core::IMatchingStatus::State;
+    juce::TemporaryFile reference(".wav");
+    writeReference(reference.getFile());
+    processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
+    capture(65536);
+    ASSERT_TRUE(waitForAnalysis());
+    ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    processor->getEqModel().setBandGain(17, 4.5f);
+
+    juce::MemoryBlock saved;
+    processor->getStateInformation(saved);
+    const auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    ASSERT_NE(xml, nullptr);
+    xml->setAttribute("schemaVersion", 1);
+    xml->removeAttribute("matchMode");
+    for (const auto* tag : {"CaptureSpectrum", "ReferenceSpectrum"})
+    {
+        auto* spectrum = xml->getChildByName("Workflow")->getChildByName(tag);
+        ASSERT_NE(spectrum, nullptr);
+        spectrum->removeAttribute("leftBins");
+        spectrum->removeAttribute("rightBins");
+    }
+    juce::AudioProcessor::copyXmlToBinary(*xml, saved);
+
+    processor->clearCapture();
+    processor->setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    EXPECT_TRUE(processor->needsStereoCapture());
+    EXPECT_FLOAT_EQ(processor->getEqModel().getBandGain(17), 4.5f);
+    processor->setMatchMode(eq_core::MatchMode::AverageLR);
+    ASSERT_TRUE(waitForAnalysis());
+    EXPECT_EQ(processor->getMatchingStatus().getState(), State::Captured);
+    EXPECT_FLOAT_EQ(processor->getEqModel().getBandGain(17), 4.5f);
+    capture(65536);
+    ASSERT_TRUE(waitForAnalysis());
+    EXPECT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    EXPECT_FALSE(processor->needsStereoCapture());
+}
+
 TEST_F(PluginProcessorTest, InvalidStateIsRejectedWithoutPartialChanges)
 {
     processor->getEqModel().setBandGain(17, 3.0f);
@@ -791,18 +977,20 @@ TEST_F(PluginProcessorTest, InvalidSchemaIrAndSpectrumMetadataAreRejected)
     const auto original = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
     ASSERT_NE(original, nullptr);
     processor->getEqModel().setBandGain(0, 3.0f);
-    for (int corruption = 0; corruption < 7; ++corruption)
+    for (int corruption = 0; corruption < 9; ++corruption)
     {
         juce::XmlElement invalid(*original);
         auto* captureSpectrum = invalid.getChildByName("Workflow")->getChildByName("CaptureSpectrum");
         ASSERT_NE(captureSpectrum, nullptr);
-        if (corruption == 0) invalid.setAttribute("schemaVersion", 2);
+        if (corruption == 0) invalid.setAttribute("schemaVersion", 3);
         if (corruption == 1) invalid.setAttribute("irSize", 513);
         if (corruption == 2) invalid.setAttribute("band17", "inf");
         if (corruption == 3) captureSpectrum->setAttribute("bins", "bad data");
         if (corruption == 4) captureSpectrum->setAttribute("fftSize", 4096);
         if (corruption == 5) captureSpectrum->setAttribute("sampleRate", 96000);
         if (corruption == 6) invalid.removeAttribute("strength");
+        if (corruption == 7) invalid.setAttribute("matchMode", "unknown");
+        if (corruption == 8) captureSpectrum->removeAttribute("rightBins");
         juce::MemoryBlock binary;
         juce::AudioProcessor::copyXmlToBinary(invalid, binary);
         processor->setStateInformation(binary.getData(), static_cast<int>(binary.getSize()));
