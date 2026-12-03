@@ -563,9 +563,7 @@ dowody i kolejność realizacji są opisane powyżej.
 
 Data audytu: 2026-05-17
 
-Zakres: analiza naruszen zasad architektury VST/JUCE z dokumentu
-`internal VST/JUCE architecture notes` w aktualnym kodzie
-projektu `graphic-eq`.
+Zakres: przegląd kodu projektu `graphic-eq` pod kątem zasad architektury VST/JUCE.
 
 Ten dokument jest planem naprawczym, nie opisem wykonanych zmian.
 

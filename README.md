@@ -1,0 +1,38 @@
+# MatchGEQ
+
+MatchGEQ is a 31-band graphic equalizer and reference-matching audio effect. It listens to the track passing through the plug-in, compares its spectrum with up to five reference files, and suggests a curve you can apply and adjust with the EQ sliders.
+
+## Match a reference
+
+1. Insert MatchGEQ on the track you want to shape.
+2. Drop one or more reference audio files onto **References** and click **Analyze**. WAV is a good starting format.
+3. Click **Learn**, play a representative section of your track, then click **Stop**.
+4. When the status reads **Ready to apply**, click **Apply Match**. Adjust the sliders to taste and use the plug-in's bypass to compare.
+
+Each reference and the input capture need at least 65,536 samples of non-silent audio. **Settings** lets you change how the matching engine combines stereo channels and centers the correction curve.
+
+## Build from source
+
+You need CMake 3.24 or newer, Ninja, Git, and a C++23 toolchain with the platform SDK. On Windows, run the commands from a Visual Studio Developer PowerShell with the C++ workload installed. On macOS, use the Xcode toolchain. CMake downloads JUCE 8.0.12, GoogleTest 1.17.0, and spdlog 1.17.0 on the first configure.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --target MatchGEQ_VST3 MatchGEQ_Standalone
+```
+
+On macOS, build the Audio Unit with `cmake --build build --target MatchGEQ_AU`. The builds appear under `build/plugin/MatchGEQ/MatchGEQ_artefacts/Debug/`. See the [installation instructions](PLUGIN_INSTALL.md) for plug-in directories.
+
+## Run the offline tests
+
+```sh
+cmake --build build --target MatchGEQ_processor_ut
+ctest --test-dir build --output-on-failure -R "^PluginProcessorTest[.]"
+```
+
+Build the `ut` target to build and run the complete CTest suite. The processor tests exercise the plug-in outside a DAW.
+
+## License
+
+MatchGEQ is licensed under the GNU Affero General Public License, version 3 only (AGPL-3.0-only). See [LICENSE](LICENSE).
+
+Dependencies retain their own licenses. This build uses the AGPLv3 option for [JUCE 8.0.12](https://github.com/juce-framework/JUCE/blob/8.0.12/LICENSE.md). [GoogleTest 1.17.0](https://github.com/google/googletest/blob/v1.17.0/LICENSE) uses the BSD 3-Clause License, and [spdlog 1.17.0](https://github.com/gabime/spdlog/blob/v1.17.0/LICENSE) uses the MIT License.

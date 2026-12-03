@@ -1,53 +1,28 @@
-# Plugin Installation Scripts
+# Install MatchGEQ
 
-The plugin has been built and installed. Use these scripts to manage the VST3/AU plugins:
+Follow the [build instructions](README.md#build-from-source) first. With the documented Debug build, the plug-in bundles are in these folders:
 
-## Scripts
+- VST3 bundle in `build/plugin/MatchGEQ/MatchGEQ_artefacts/Debug/VST3/`
+- Audio Unit bundle in `build/plugin/MatchGEQ/MatchGEQ_artefacts/Debug/AU/` after building `MatchGEQ_AU` on macOS
 
-### 1. `./install-plugin.sh`
-Copies pre-built plugins from `build/` to system plugin directories.
-- **VST3**: `~/Library/Audio/Plug-Ins/VST3/MatchGEQ.vst3`
-- **AU**: `~/Library/Audio/Plug-Ins/Components/MatchGEQ.component`
+Close your DAW before replacing a previous build. Copy the entire bundle to the plug-in directory, then rescan plug-ins in the DAW.
 
-```bash
-./install-plugin.sh
+| Platform | Bundle | Installation directory |
+| --- | --- | --- |
+| Windows | `MatchGEQ.vst3` | `C:\Program Files\Common Files\VST3` |
+| macOS | `MatchGEQ.vst3` | `~/Library/Audio/Plug-Ins/VST3/` |
+| macOS | `MatchGEQ.component` | `~/Library/Audio/Plug-Ins/Components/` |
+
+On Windows, the system plug-in directory requires administrator privileges. To copy the Debug VST3 using the repository script, run this from PowerShell:
+
+```powershell
+.\copy-vst3.ps1 -Configuration Debug
 ```
 
-### 2. `./rebuild-and-install.sh`
-Rebuilds the plugins AND installs them. Use this after code changes.
+On macOS, the repository script copies the available Debug VST3 and Audio Unit bundles to your user plug-in directories:
 
-```bash
-./rebuild-and-install.sh
+```sh
+bash install-plugin.sh
 ```
 
-### 3. `./copy-vst3.sh`
-Quick one-liner to just copy VST3 (no build). Useful if only the plugin changed.
-
-```bash
-./copy-vst3.sh
-```
-
-## Manual Copy Commands
-
-If you prefer direct commands:
-
-```bash
-# Copy VST3
-cp -r build/plugin/MatchGEQ/MatchGEQ_artefacts/Debug/VST3/MatchGEQ.vst3 \
-  ~/Library/Audio/Plug-Ins/VST3/
-
-# Copy AU
-cp -r build/plugin/MatchGEQ/MatchGEQ_artefacts/Debug/AU/MatchGEQ.component \
-  ~/Library/Audio/Plug-Ins/Components/
-```
-
-## After Installing
-
-1. **Rescan** your DAW's plugin directories (Ableton, Logic, etc.)
-2. MatchGEQ should appear in your VST3/AU list
-
-## Status
-
-✅ Plugin built and installed to:
-- VST3: `~/Library/Audio/Plug-Ins/VST3/MatchGEQ.vst3`
-- AU: `~/Library/Audio/Plug-Ins/Components/MatchGEQ.component`
+For a different build configuration, replace `Debug` with that configuration in the artifact path and copy the bundle manually.
