@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-vst3:
+    name: Windows x64 VST3 and offline tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Configure and build
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS_INSTALLATION=%%i"
+          if not defined VS_INSTALLATION exit /b 1
+          call "%VS_INSTALLATION%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel || exit /b 1
+          cmake --build build --target MatchGEQ_VST3 MatchGEQ_processor_ut --parallel 4 || exit /b 1
+
+      - name: Run offline processor and editor tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R "^PluginProcessorTest[.]"
