@@ -1,4 +1,5 @@
 #include "PluginProcessor.hpp"
+#include "../../../eq/gui/src/panels/EqPanel.hpp"
 #include "../../../eq/gui/src/panels/MatchDrawer.hpp"
 #include "../../../eq/gui/src/widgets/BandSlider.hpp"
 #include "../../../eq/gui/src/widgets/FreqRangeSlider.hpp"
@@ -7,15 +8,18 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <barrier>
 #include <chrono>
 #include <cmath>
 #include <future>
-#include <iostream>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <random>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -23,6 +27,63 @@ namespace
 {
 
 constexpr double kSampleRate = 44100.0;
+constexpr int kOfflineBlockSize = 256;
+constexpr int kOfflineChannels = 2;
+constexpr int kNoisePeriodSamples = static_cast<int>(kSampleRate);
+
+juce::AudioBuffer<float> makePeriodicNoise()
+{
+    juce::AudioBuffer<float> noise(kOfflineChannels, kNoisePeriodSamples);
+    std::mt19937 generator(12345);
+    std::uniform_real_distribution<float> amplitude(-0.15f, 0.15f);
+    for (int channel = 0; channel < noise.getNumChannels(); ++channel)
+        for (int sample = 0; sample < noise.getNumSamples(); ++sample)
+            noise.setSample(channel, sample, amplitude(generator));
+    return noise;
+}
+
+juce::AudioBuffer<float> renderNoise(PluginProcessor& processor, const juce::AudioBuffer<float>& input)
+{
+    processor.setNonRealtime(true);
+    processor.prepareToPlay(kSampleRate, kOfflineBlockSize);
+
+    // Let the filter settle for one period and then capture a full period, aligned to the input.
+    const int captureStart = input.getNumSamples() + processor.getLatencySamples();
+    const int renderEnd = captureStart + input.getNumSamples();
+    juce::AudioBuffer<float> output(input.getNumChannels(), input.getNumSamples());
+    juce::AudioBuffer<float> block(input.getNumChannels(), kOfflineBlockSize);
+    juce::MidiBuffer midi;
+
+    for (int position = 0; position < renderEnd; position += kOfflineBlockSize)
+    {
+        for (int channel = 0; channel < block.getNumChannels(); ++channel)
+            for (int sample = 0; sample < block.getNumSamples(); ++sample)
+                block.setSample(channel, sample, input.getSample(channel, (position + sample) % input.getNumSamples()));
+
+        processor.processBlock(block, midi);
+
+        const int start = std::max(position, captureStart);
+        const int end = std::min(position + block.getNumSamples(), renderEnd);
+        if (start < end)
+            for (int channel = 0; channel < block.getNumChannels(); ++channel)
+                output.copyFrom(channel, start - captureStart, block, channel, start - position, end - start);
+    }
+    return output;
+}
+
+double magnitudeAt(const juce::AudioBuffer<float>& audio, int channel, double frequency)
+{
+    const double radiansPerSample = 2.0 * std::numbers::pi * frequency / kSampleRate;
+    double real = 0.0;
+    double imaginary = 0.0;
+    for (int sample = 0; sample < audio.getNumSamples(); ++sample)
+    {
+        const double value = audio.getSample(channel, sample);
+        real += value * std::cos(radiansPerSample * sample);
+        imaginary += value * std::sin(radiansPerSample * sample);
+    }
+    return std::hypot(real, imaginary) / audio.getNumSamples();
+}
 
 bool writeTestWav(const juce::File& destination, const juce::AudioBuffer<float>& audio)
 {
@@ -41,6 +102,17 @@ bool writeTestWav(const juce::File& destination, const juce::AudioBuffer<float>&
 
     writer.reset();
     return temporary.overwriteTargetFileWithTemporary();
+}
+
+void exportTestWav(const char* filename, const juce::AudioBuffer<float>& audio)
+{
+    const auto wavPath = juce::SystemStats::getEnvironmentVariable("MATCHGEQ_OFFLINE_WAV_DIR", {});
+    if (wavPath.isEmpty()) return;
+
+    const auto directory = juce::File::getCurrentWorkingDirectory().getChildFile(wavPath);
+    const auto created = directory.createDirectory();
+    ASSERT_TRUE(created.wasOk()) << created.getErrorMessage();
+    EXPECT_TRUE(writeTestWav(directory.getChildFile(filename), audio)) << filename;
 }
 
 struct ImpulseResult
@@ -81,6 +153,139 @@ public:
     }
     bool playing = true;
 };
+
+constexpr int kLiveBlockSize = 256;
+constexpr int kLiveWarmupBlocks = 80;
+constexpr double kLiveToneHz = 1000.0;
+constexpr double kLiveToneAmplitude = 0.1;
+constexpr double kLiveTonePhaseStep = 2.0 * std::numbers::pi * kLiveToneHz / kSampleRate;
+
+struct LiveEdit
+{
+    double value;
+    int blocks;
+    std::optional<double> settledGainDb = std::nullopt;
+};
+
+template <typename ApplyEdit>
+juce::AudioBuffer<float> renderLiveTone(
+    PluginProcessor& processor,
+    std::span<const LiveEdit> edits,
+    ApplyEdit applyEdit)
+{
+    processor.setNonRealtime(false);
+    processor.setRateAndBufferSizeDetails(kSampleRate, kLiveBlockSize);
+    processor.prepareToPlay(kSampleRate, kLiveBlockSize);
+    TestPlayHead playHead;
+    processor.setPlayHead(&playHead);
+    const juce::ScopeGuard clearPlayHead{[&processor] { processor.setPlayHead(nullptr); }};
+
+    int totalBlocks = kLiveWarmupBlocks;
+    for (const auto& edit : edits)
+        totalBlocks += edit.blocks;
+    juce::AudioBuffer<float> output(2, totalBlocks * kLiveBlockSize);
+    juce::AudioBuffer<float> block(2, kLiveBlockSize);
+    juce::MidiBuffer midi;
+    std::barrier editBoundary(2);
+
+    std::jthread audioThread(
+        [&]
+        {
+            using Clock = std::chrono::steady_clock;
+            using Seconds = std::chrono::duration<double>;
+            int position = 0;
+            const auto playBlocks = [&](int count)
+            {
+                const auto start = Clock::now();
+                for (int index = 0; index < count; ++index)
+                {
+                    const auto elapsed = Seconds(index * kLiveBlockSize / kSampleRate);
+                    std::this_thread::sleep_until(start + std::chrono::duration_cast<Clock::duration>(elapsed));
+                    for (int sample = 0; sample < kLiveBlockSize; ++sample)
+                    {
+                        const auto value =
+                            static_cast<float>(kLiveToneAmplitude * std::sin(kLiveTonePhaseStep * (position + sample)));
+                        block.setSample(0, sample, value);
+                        block.setSample(1, sample, -value);
+                    }
+                    processor.processBlock(block, midi);
+                    for (int channel = 0; channel < output.getNumChannels(); ++channel)
+                        output.copyFrom(channel, position, block, channel, 0, kLiveBlockSize);
+                    position += kLiveBlockSize;
+                }
+                std::this_thread::sleep_until(
+                    start + std::chrono::duration_cast<Clock::duration>(Seconds(count * kLiveBlockSize / kSampleRate)));
+            };
+
+            playBlocks(kLiveWarmupBlocks);
+            for (const auto& edit : edits)
+            {
+                editBoundary.arrive_and_wait();
+                editBoundary.arrive_and_wait();
+                playBlocks(edit.blocks);
+            }
+        });
+
+    for (const auto& edit : edits)
+    {
+        editBoundary.arrive_and_wait();
+        applyEdit(edit.value);
+        editBoundary.arrive_and_wait();
+    }
+    audioThread.join();
+    return output;
+}
+
+void expectLiveToneGains(const juce::AudioBuffer<float>& output, double initialGainDb, std::span<const LiveEdit> edits)
+{
+    constexpr int measurementSamples = 2205; // 50 complete cycles at 1 kHz and 44.1 kHz.
+    constexpr double toleranceDb = 0.25;
+    const double inputRms = kLiveToneAmplitude / std::sqrt(2.0);
+    const auto expectGain = [&](int endBlock, double expectedDb)
+    {
+        const int start = endBlock * kLiveBlockSize - measurementSamples;
+        for (int channel = 0; channel < output.getNumChannels(); ++channel)
+        {
+            const double rms = output.getRMSLevel(channel, start, measurementSamples);
+            EXPECT_NEAR(20.0 * std::log10(rms / inputRms), expectedDb, toleranceDb)
+                << "Channel " << channel << ", ending at block " << endBlock;
+        }
+    };
+
+    int endBlock = kLiveWarmupBlocks;
+    expectGain(endBlock, initialGainDb);
+    for (const auto& edit : edits)
+    {
+        endBlock += edit.blocks;
+        if (edit.settledGainDb) expectGain(endBlock, *edit.settledGainDb);
+    }
+}
+
+void expectLiveToneWithoutClicks(const juce::AudioBuffer<float>& output)
+{
+    constexpr int firstEditSample = kLiveWarmupBlocks * kLiveBlockSize;
+    constexpr double maxRelativeResidual = 0.01; // -40 dB relative to the input tone's peak.
+    const double limit = kLiveToneAmplitude * maxRelativeResidual;
+    const double coefficient = 2.0 * std::cos(kLiveTonePhaseStep);
+    for (int channel = 0; channel < output.getNumChannels(); ++channel)
+    {
+        const auto* samples = output.getReadPointer(channel);
+        double peakResidual = 0.0;
+        int peakSample = firstEditSample;
+        for (int i = firstEditSample; i < output.getNumSamples(); ++i)
+        {
+            // A steady sine satisfies this recurrence at any gain and phase. A step does not.
+            const double residual = std::abs(samples[i] - coefficient * samples[i - 1] + samples[i - 2]);
+            ASSERT_TRUE(std::isfinite(residual)) << "Channel " << channel << ", sample " << i;
+            if (residual > peakResidual)
+            {
+                peakResidual = residual;
+                peakSample = i;
+            }
+        }
+        EXPECT_LT(peakResidual, limit) << "Channel " << channel << ", sample " << peakSample;
+    }
+}
 
 template <class Component>
 Component* findComponent(juce::Component& parent)
@@ -564,6 +769,57 @@ TEST_F(PluginProcessorTest, OfflineAutomationIsDeterministicAcrossInstances)
     }
 }
 
+TEST_F(PluginProcessorTest, OfflineNoiseFlatPreservesStereoSignal)
+{
+    const auto input = makePeriodicNoise();
+
+    const auto output = renderNoise(*processor, input);
+
+    constexpr double maxRmsError = 1.0e-5;
+    for (int channel = 0; channel < input.getNumChannels(); ++channel)
+    {
+        double errorEnergy = 0.0;
+        for (int sample = 0; sample < input.getNumSamples(); ++sample)
+        {
+            const double error = output.getSample(channel, sample) - input.getSample(channel, sample);
+            errorEnergy += error * error;
+        }
+        EXPECT_LT(std::sqrt(errorEnergy / input.getNumSamples()), maxRmsError) << "Channel " << channel;
+    }
+}
+
+TEST_F(PluginProcessorTest, OfflineNoiseMeasuresBoostAndCut)
+{
+    constexpr float boostDb = 6.0f;
+    constexpr float cutDb = -6.0f;
+    automate("band17", boostDb);
+    automate("band23", cutDb);
+    const auto input = makePeriodicNoise();
+
+    const auto output = renderNoise(*processor, input);
+
+    exportTestWav("noise-before.wav", input);
+    exportTestWav("noise-after.wav", output);
+
+    constexpr std::array<double, 3> frequenciesHz{250.0, 1000.0, 4000.0};
+    constexpr std::array<double, 3> expectedDb{0.0, boostDb, cutDb};
+    constexpr double gainToleranceDb = 0.25;
+    constexpr double minInputMagnitude = 1.0e-6;
+    for (int channel = 0; channel < input.getNumChannels(); ++channel)
+    {
+        for (size_t bin = 0; bin < frequenciesHz.size(); ++bin)
+        {
+            const auto frequency = frequenciesHz[bin];
+            SCOPED_TRACE("Channel " + std::to_string(channel) + ", " + std::to_string(frequency) + " Hz");
+            const double inputMagnitude = magnitudeAt(input, channel, frequency);
+            ASSERT_GT(inputMagnitude, minInputMagnitude);
+            const double outputMagnitude = magnitudeAt(output, channel, frequency);
+            const double gainDb = 20.0 * std::log10(outputMagnitude / inputMagnitude);
+            EXPECT_NEAR(gainDb, expectedDb[bin], gainToleranceDb);
+        }
+    }
+}
+
 TEST_F(PluginProcessorTest, RealtimeAutomationReachesAudioWithoutMessageLoop)
 {
     automate("band17", 12.0f);
@@ -948,6 +1204,74 @@ TEST_F(PluginProcessorTest, GuiSliderAndCompleteEditsSendBalancedHostGestures)
     const std::vector<std::pair<int, bool>> expectedComplete = {
         {32, true}, {32, false}, {35, true}, {35, false}, {1, true}, {1, false}};
     EXPECT_EQ(events.gestures, expectedComplete);
+}
+
+TEST_F(PluginProcessorTest, LivePlaybackSliderDragDoesNotClick)
+{
+    const std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());
+    auto* panel = findComponent<gui::EqPanel>(*editor);
+    ASSERT_NE(panel, nullptr);
+    constexpr int oneKhzBand = 17;
+    auto* band = dynamic_cast<gui::BandSlider*>(panel->getChildComponent(oneKhzBand));
+    ASSERT_NE(band, nullptr);
+    auto* slider = findComponent<juce::Slider>(*band);
+    ASSERT_NE(slider, nullptr);
+    constexpr int dragStepBlocks = 3;
+    constexpr int holdBlocks = 112;
+    constexpr std::array edits{
+        LiveEdit{-2.0, dragStepBlocks},
+        LiveEdit{-4.0, dragStepBlocks},
+        LiveEdit{-6.0, holdBlocks, -6.0},
+        LiveEdit{-4.0, dragStepBlocks},
+        LiveEdit{-2.0, dragStepBlocks},
+        LiveEdit{0.0, dragStepBlocks},
+        LiveEdit{2.0, dragStepBlocks},
+        LiveEdit{4.0, dragStepBlocks},
+        LiveEdit{6.0, holdBlocks, 6.0},
+        LiveEdit{4.0, dragStepBlocks},
+        LiveEdit{2.0, dragStepBlocks},
+        LiveEdit{0.0, holdBlocks, 0.0}};
+
+    size_t editIndex = 0;
+    const auto output = renderLiveTone(
+        *processor,
+        edits,
+        [&](double value)
+        {
+            if (editIndex == 0) slider->onDragStart();
+            slider->setValue(value, juce::sendNotificationSync);
+            if (++editIndex == edits.size()) slider->onDragEnd();
+        });
+
+    exportTestWav("live-slider-drag.wav", output);
+    expectLiveToneGains(output, 0.0, edits);
+    expectLiveToneWithoutClicks(output);
+}
+
+TEST_F(PluginProcessorTest, LivePlaybackRapidEqBypassDoesNotClick)
+{
+    constexpr double activeGainDb = 6.0;
+    automate("band17", static_cast<float>(activeGainDb));
+    const std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());
+    auto* bypass = findComponent<juce::ToggleButton>(*editor);
+    ASSERT_NE(bypass, nullptr);
+    ASSERT_EQ(bypass->getButtonText(), "Bypass");
+    constexpr int quickToggleBlocks = 3;
+    constexpr int holdBlocks = 16;
+    constexpr std::array edits{
+        LiveEdit{1.0, holdBlocks, 0.0},
+        LiveEdit{0.0, quickToggleBlocks},
+        LiveEdit{1.0, quickToggleBlocks},
+        LiveEdit{0.0, quickToggleBlocks},
+        LiveEdit{1.0, holdBlocks, 0.0},
+        LiveEdit{0.0, holdBlocks, activeGainDb}};
+
+    const auto output = renderLiveTone(
+        *processor, edits, [&](double value) { bypass->setToggleState(value != 0.0, juce::sendNotificationSync); });
+
+    exportTestWav("live-eq-bypass.wav", output);
+    expectLiveToneGains(output, activeGainDb, edits);
+    expectLiveToneWithoutClicks(output);
 }
 
 TEST_F(PluginProcessorTest, ApplyMatchSendsCompleteGesturesForChangedBands)
