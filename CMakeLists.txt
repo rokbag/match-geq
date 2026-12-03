@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(MatchGEQ VERSION 0.1.0 LANGUAGES C CXX)
+project(MatchGEQ VERSION 0.1.1 LANGUAGES C CXX)
 
 find_program(CCACHE_PROGRAM ccache)
 if(CCACHE_PROGRAM)

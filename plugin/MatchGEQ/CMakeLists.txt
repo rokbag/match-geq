@@ -1,6 +1,7 @@
 juce_add_plugin(MatchGEQ
     PRODUCT_NAME "MatchGEQ"
-    COMPANY_NAME "rokbag"
+    COMPANY_NAME "Scibi"
+    BUNDLE_ID "com.rokbag.MatchGEQ"
     PLUGIN_MANUFACTURER_CODE Rokb
     PLUGIN_CODE Mgeq
     FORMATS VST3 AU Standalone

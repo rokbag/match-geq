@@ -1,0 +1,125 @@
+name: Release VST3
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.sender.login == github.repository_owner
+    name: Build VST3 (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            runner: windows-latest
+          - platform: macos-arm64
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      ARCHIVE: MatchGEQ-vst3-${{ matrix.platform }}.zip
+      VST3_BUNDLE: build/plugin/MatchGEQ/MatchGEQ_artefacts/MinSizeRel/VST3/MatchGEQ.vst3
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Configure and build on Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS_INSTALLATION=%%i"
+          if not defined VS_INSTALLATION exit /b 1
+          call "%VS_INSTALLATION%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel || exit /b 1
+          cmake --build build --target MatchGEQ_VST3 MatchGEQ_processor_ut --parallel 4 || exit /b 1
+
+      - name: Run offline processor and editor tests
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R "^PluginProcessorTest[.]"
+
+      - name: Configure and build on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_OSX_ARCHITECTURES=arm64
+          cmake --build build --target MatchGEQ_VST3 --parallel 3
+          test "$(lipo -archs "$VST3_BUNDLE/Contents/MacOS/MatchGEQ")" = arm64
+          codesign --force --sign - "$VST3_BUNDLE"
+          codesign --verify --strict "$VST3_BUNDLE"
+
+      - name: Stage the VST3 bundle and licenses
+        shell: bash
+        run: |
+          mkdir -p package/licenses
+          cp -R "$VST3_BUNDLE" package/
+          cp LICENSE package/
+          cp build/_deps/juce-src/LICENSE.md package/licenses/JUCE-LICENSE.md
+          cp build/_deps/spdlog-src/LICENSE package/licenses/spdlog-LICENSE
+
+      - name: Package Windows VST3
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          tar.exe -a -cf $env:ARCHIVE -C package MatchGEQ.vst3 LICENSE licenses
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package macOS VST3
+        if: runner.os == 'macOS'
+        shell: bash
+        run: ditto -c -k --sequesterRsrc package "$ARCHIVE"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vst3-${{ matrix.platform }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+  attach:
+    name: Attach both VST3 packages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: vst3-*
+          merge-multiple: true
+          path: packages
+
+      - name: Upload packages to the published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          windows_zip=packages/MatchGEQ-vst3-windows-x64.zip
+          macos_zip=packages/MatchGEQ-vst3-macos-arm64.zip
+          test -s "$windows_zip"
+          test -s "$macos_zip"
+          release=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID")
+          jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and (.draft | not)' <<< "$release" >/dev/null
+          for zip in "$windows_zip" "$macos_zip"; do
+            asset_name=${zip##*/}
+            existing_digest=$(jq -r --arg name "$asset_name" '.assets[] | select(.name == $name) | .digest // "unknown"' <<< "$release")
+            if [[ -z "$existing_digest" ]]; then
+              gh release upload -- "$RELEASE_TAG" "$zip"
+            else
+              checksum=$(sha256sum "$zip")
+              if [[ "$existing_digest" != "sha256:${checksum%% *}" ]]; then
+                echo "A different asset named $asset_name already exists." >&2
+                exit 1
+              fi
+            fi
+          done
