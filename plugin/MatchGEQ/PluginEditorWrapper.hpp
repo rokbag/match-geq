@@ -15,7 +15,10 @@ public:
 
 private:
     void timerCallback() override;
+    void refreshIrSize();
     PluginProcessor& processor_;
     float displayedLimitDb_ = 6.0f;
+    int displayedIrSize_ = 0;
+    int displayedActiveIrSize_ = 0;
     gui::MatchGEQEditor editor_;
 };

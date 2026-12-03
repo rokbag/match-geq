@@ -11,9 +11,7 @@
 
 #include "eq_core/FrequencyTable.hpp"
 
-#include <algorithm>
 #include <array>
-#include <cmath>
 
 namespace gui
 {
@@ -21,7 +19,7 @@ namespace
 {
 
 constexpr int kGraphiteWidth = 1280;
-constexpr int kGraphiteHeight = 702;
+constexpr int kGraphiteHeight = 702 + MatchDrawer::kGraphiteStripHeight;
 constexpr int kDrawerWidth = 240;
 constexpr int kReadoutBottomPadding = 8;
 constexpr int kGraphiteSideReadoutWidth = 66;
@@ -31,108 +29,6 @@ juce::Rectangle<int> drawerBounds(const juce::Component& header, const juce::Com
 {
     const int top = header.getBottom();
     return {0, top, kDrawerWidth, range.getBottom() - top + (graphite ? 0 : 16)};
-}
-
-juce::Image makeGraphiteTexture()
-{
-    constexpr int kWidth = 128;
-    constexpr int kHeight = 112;
-    constexpr auto encoded =
-#include "theme/GraphiteTexture.inc"
-        ;
-
-    juce::Image tile(juce::Image::ARGB, kWidth * 2, kHeight * 2, true);
-    juce::MemoryOutputStream compressed;
-    if (!juce::Base64::convertFromBase64(compressed, encoded)) return tile;
-
-    juce::MemoryInputStream source(compressed.getData(), compressed.getDataSize(), false);
-    juce::GZIPDecompressorInputStream stream(&source, false, juce::GZIPDecompressorInputStream::gzipFormat);
-    std::array<juce::uint8, kWidth * kHeight> samples{};
-    if (stream.read(samples.data(), static_cast<int>(samples.size())) != static_cast<int>(samples.size())) return tile;
-
-    // A brightness bias along a sampled edge would otherwise repeat as a vertical line.
-    std::array<int, kWidth> columnTotals{};
-    for (int y = 0; y < kHeight; ++y)
-        for (int x = 0; x < kWidth; ++x)
-            columnTotals[x] += samples[y * kWidth + x];
-
-    for (int y = 0; y < kHeight; ++y)
-        for (int x = 0; x < kWidth; ++x)
-        {
-            const auto shade =
-                static_cast<float>(samples[y * kWidth + x]) - static_cast<float>(columnTotals[x]) / kHeight;
-            const auto tint = shade > 0 ? juce::Colours::white : juce::Colours::black;
-            const auto opacity = std::min(0.35f, std::abs(shade) * (shade > 0 ? 0.0025f : 0.008f));
-            const auto pixel = tint.withAlpha(opacity);
-            const auto mirrorX = tile.getWidth() - 1 - x;
-            const auto mirrorY = tile.getHeight() - 1 - y;
-            tile.setPixelAt(x, y, pixel);
-            tile.setPixelAt(mirrorX, y, pixel);
-            tile.setPixelAt(x, mirrorY, pixel);
-            tile.setPixelAt(mirrorX, mirrorY, pixel);
-        }
-    return tile;
-}
-
-void drawGraphiteFrame(juce::Graphics& g, juce::Rectangle<float> face, float radius)
-{
-    using namespace colors::graphite;
-    const auto seam = face.expanded(1.25f).translated(0.0f, 0.45f);
-    g.setGradientFill(
-        {kGroove.withAlpha(0.42f * kFrameOpacity),
-         0.0f,
-         seam.getY(),
-         kGroove.withAlpha(0.72f * kFrameOpacity),
-         0.0f,
-         seam.getBottom(),
-         false});
-    g.drawRoundedRectangle(seam, radius + 1.25f, 1.6f);
-
-    juce::ColourGradient bevel(
-        kSecondary.withAlpha(0.56f),
-        face.getX(),
-        face.getY(),
-        kSecondary.withAlpha(0.47f),
-        face.getX(),
-        face.getBottom(),
-        false);
-    bevel.addColour(0.045, kEdge.withAlpha(0.55f));
-    bevel.addColour(0.955, kEdge.withAlpha(0.50f));
-    bevel.multiplyOpacity(kFrameOpacity);
-    g.setGradientFill(bevel);
-    g.drawRoundedRectangle(face, radius, 1.05f);
-
-    const auto inset = face.reduced(1.4f);
-    g.setGradientFill(
-        {kGroove.withAlpha(0.68f * kFrameOpacity),
-         0.0f,
-         inset.getY(),
-         kGroove.withAlpha(0.25f * kFrameOpacity),
-         0.0f,
-         inset.getBottom(),
-         false});
-    g.drawRoundedRectangle(inset, radius - 1.4f, 1.0f);
-}
-
-void drawGraphitePanel(
-    juce::Graphics& g,
-    juce::Rectangle<float> face,
-    juce::Colour top,
-    juce::Colour bottom,
-    float radius)
-{
-    using namespace colors::graphite;
-    const auto topY = face.getY();
-    const auto bottomY = face.getBottom();
-    g.setColour(kGroove.withAlpha(0.8f));
-    g.fillRoundedRectangle(face.translated(0.0f, 1.8f), radius);
-    g.setGradientFill({top, 0.0f, topY, bottom, 0.0f, bottomY, false});
-    g.fillRoundedRectangle(face, radius);
-
-    static const auto texture = makeGraphiteTexture();
-    g.setTiledImageFill(texture, 0, 0, 1.0f);
-    g.fillRoundedRectangle(face.reduced(0.6f), radius - 0.6f);
-    drawGraphiteFrame(g, face, radius);
 }
 
 void drawGraphiteRangeTransition(juce::Graphics& g, juce::Rectangle<int> panel, juce::Rectangle<int> range)
@@ -194,9 +90,10 @@ void drawGraphiteChassis(
 {
     using namespace colors::graphite;
     g.fillAll(kGroove);
-    drawGraphitePanel(g, bounds.toFloat().reduced(0.9f), kChassis.brighter(0.08f), kChassis.darker(0.48f), 7.0f);
+    MatchGEQLookAndFeel::drawGraphitePanel(
+        g, bounds.toFloat().reduced(0.9f), kChassis.brighter(0.08f), kChassis.darker(0.48f), 7.0f);
     for (auto panel : {sidePanel, bandPanel})
-        drawGraphitePanel(g, panel.toFloat().reduced(0.5f), kChassis.brighter(0.04f), kChassis.darker(0.26f), 6.0f);
+        MatchGEQLookAndFeel::drawGraphitePanel(g, panel);
 
     drawGraphiteRangeTransition(g, bandPanel, range);
 
@@ -237,20 +134,20 @@ MatchGEQEditor::MatchGEQEditor(
     lookAndFeel_ = MatchGEQLookAndFeel::create(graphite_);
     setLookAndFeel(lookAndFeel_.get());
 
-    controlBar_ = std::make_unique<ControlBar>(model);
+    controlBar_ = std::make_unique<ControlBar>(model, graphite_);
     curveDisplay_ = std::make_unique<EqCurveDisplay>();
     curveDisplay_->setRealtimeSpectrum(spectrum);
     freqLabels_ = std::make_unique<FrequencyLabels>();
     freqRangeSlider_ = std::make_unique<FreqRangeSlider>();
     eqPanel_ = std::make_unique<EqPanel>(model);
-    matchDrawer_ = std::make_unique<MatchDrawer>(model, status, controller);
+    matchDrawer_ = std::make_unique<MatchDrawer>(model, status, controller, graphite_);
 
     addAndMakeVisible(*controlBar_);
     addAndMakeVisible(*curveDisplay_);
     addAndMakeVisible(*freqRangeSlider_);
     addAndMakeVisible(*freqLabels_);
     addAndMakeVisible(*eqPanel_);
-    addChildComponent(*matchDrawer_); // hidden initially
+    addChildComponent(*matchDrawer_);
 
     // Strength slider (vertical, 0-100%)
     strengthSlider_.setSliderStyle(juce::Slider::LinearVertical);
@@ -292,10 +189,19 @@ MatchGEQEditor::MatchGEQEditor(
     addAndMakeVisible(outputGainSlider_);
     outputGainAttachment_ = std::make_unique<juce::SliderParameterAttachment>(outputGainParam, outputGainSlider_);
 
+    if (graphite_)
+    {
+        matchDrawer_->setVisible(true);
+        matchDrawer_->toFront(false);
+        addMouseListener(matchDrawer_.get(), true);
+    }
+
     // ControlBar callbacks
     controlBar_->onPanelToggled = [this]()
     {
-        if (drawerVisible_)
+        if (graphite_)
+            matchDrawer_->toggleSettings();
+        else if (drawerVisible_)
             closeDrawer();
         else
             openDrawer();
@@ -423,6 +329,7 @@ void MatchGEQEditor::setDisplayRange(float maxDb)
 
 MatchGEQEditor::~MatchGEQEditor()
 {
+    if (graphite_) removeMouseListener(matchDrawer_.get());
     for (auto& subscription : subscriptions_)
         subscription.disconnect();
     setLookAndFeel(nullptr);
@@ -492,6 +399,8 @@ void MatchGEQEditor::resized()
         constexpr int kLabelHeight = 32;
         auto bounds = getLocalBounds().reduced(kMargin).withTrimmedBottom(12);
         controlBar_->setBounds(bounds.removeFromTop(48));
+        matchDrawer_->setBounds(bounds);
+        bounds.removeFromTop(MatchDrawer::kGraphiteStripHeight);
         bounds.removeFromTop(4);
         auto side = bounds.removeFromRight(kSideWidth).reduced(4, 0);
         bounds.removeFromRight(kMargin);
@@ -511,7 +420,6 @@ void MatchGEQEditor::resized()
                                   .withTrimmedTop(kSideHeadingSpace)
                                   .withTrimmedBottom(kSideBottomSpace));
 
-        if (drawerVisible_) matchDrawer_->setBounds(drawerBounds(*controlBar_, *freqRangeSlider_, true));
         return;
     }
 

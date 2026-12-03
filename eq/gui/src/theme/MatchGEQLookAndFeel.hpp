@@ -14,6 +14,13 @@ public:
 
     static std::unique_ptr<MatchGEQLookAndFeel> create(bool graphite);
     static const MatchGEQLookAndFeel& forComponent(const juce::Component&);
+    static void drawGraphitePanel(juce::Graphics&, juce::Rectangle<int>);
+    static void drawGraphitePanel(
+        juce::Graphics&,
+        juce::Rectangle<float>,
+        juce::Colour top,
+        juce::Colour bottom,
+        float radius);
 
     enum ColourIds
     {

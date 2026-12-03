@@ -12,7 +12,7 @@ namespace gui
 class ControlBar : public juce::Component
 {
 public:
-    explicit ControlBar(eq_core::IEqModel& model);
+    ControlBar(eq_core::IEqModel& model, bool graphite);
 
     void paint(juce::Graphics& g) override;
     void resized() override;

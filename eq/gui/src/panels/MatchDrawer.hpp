@@ -15,15 +15,26 @@ namespace gui
 class MatchDrawer : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
-    MatchDrawer(eq_core::IEqModel& model, eq_core::IMatchingStatus& status, eq_core::IMatchingController& controller);
+    static constexpr int kGraphiteStripHeight = 54;
+
+    MatchDrawer(
+        eq_core::IEqModel& model,
+        eq_core::IMatchingStatus& status,
+        eq_core::IMatchingController& controller,
+        bool graphite = false);
     ~MatchDrawer() override;
 
     void resized() override;
     void paint(juce::Graphics& g) override;
+    bool hitTest(int x, int y) override;
+    void mouseDown(const juce::MouseEvent& event) override;
+    bool keyPressed(const juce::KeyPress& key) override;
+    void toggleSettings();
 
     // FileDragAndDropTarget
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragEnter(const juce::StringArray& files, int x, int y) override;
+    void fileDragMove(const juce::StringArray& files, int x, int y) override;
     void fileDragExit(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
 
@@ -32,6 +43,17 @@ public:
     void setInitialIrSize(int size, bool pending = false);
 
 private:
+    enum class Popup
+    {
+        None,
+        References,
+        Settings
+    };
+
+    void configureGraphite();
+    void setPopup(Popup popup);
+    void layoutGraphite();
+    void paintGraphite(juce::Graphics& g);
     void syncReferenceFiles();
     void updateStatusLabel();
     void updateLearnButton();
@@ -56,9 +78,24 @@ private:
     juce::StringArray refFileNames_;
     std::vector<RefFileRow> refFileRows_;
 
-    eq_core::IEqModel& model_;
     eq_core::IMatchingStatus& status_;
     eq_core::IMatchingController& controller_;
+    const bool graphite_;
+    Popup popup_ = Popup::None;
+    juce::Rectangle<int> stripBounds_;
+    juce::Label referencesPopup_;
+    juce::Label settingsPopup_;
+    juce::TextButton referencesButton_{"References"};
+    juce::Label referenceHint_;
+    juce::Label referenceCount_;
+    juce::Label emptyReferences_;
+    juce::Label levelReferenceLabel_;
+    juce::Label irSizeState_;
+    juce::TextButton combineLevelsButton_{"Combine L/R levels"};
+    juce::TextButton averageEqButton_{"Average L/R EQ"};
+    juce::TextButton typicalBandButton_{"Typical band"};
+    juce::TextButton overallEnergyButton_{"Overall energy"};
+    int activeIrSize_ = 4096;
 
     // Reference panel
     juce::Label refTitleLabel_;

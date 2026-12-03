@@ -78,18 +78,103 @@ void drawGraphiteButtonFace(
     }
 }
 
-void drawGraphiteButtonCaption(juce::Graphics& g, const juce::Button& button, juce::Colour colour)
+void drawGraphiteButtonCaption(
+    juce::Graphics& g,
+    const juce::Button& button,
+    juce::Colour colour,
+    juce::Rectangle<int> bounds,
+    juce::Justification alignment = juce::Justification::centred)
 {
     // Keep unit symbols such as dB in their conventional case.
     const auto text = button.getButtonText();
     const auto label = text.endsWith(" dB") ? text : text.toUpperCase();
-    const auto bounds = graphiteButtonFace(button).toNearestInt().reduced(4, 0);
     const auto captionHeight = std::min(19.5f, static_cast<float>(bounds.getHeight()));
     g.setFont(juce::Font(juce::FontOptions(captionHeight)).withHorizontalScale(0.73f).withExtraKerningFactor(0.09f));
     g.setColour(juce::Colours::black.withAlpha(0.8f));
-    g.drawFittedText(label, bounds.translated(0, 1), juce::Justification::centred, 1);
+    g.drawFittedText(label, bounds.translated(0, 1), alignment, 1);
     g.setColour(colour);
-    g.drawFittedText(label, bounds, juce::Justification::centred, 1);
+    g.drawFittedText(label, bounds, alignment, 1);
+}
+
+juce::Image makeGraphiteTexture()
+{
+    constexpr int kWidth = 128;
+    constexpr int kHeight = 112;
+    constexpr auto encoded =
+#include "GraphiteTexture.inc"
+        ;
+
+    juce::Image tile(juce::Image::ARGB, kWidth * 2, kHeight * 2, true);
+    juce::MemoryOutputStream compressed;
+    if (!juce::Base64::convertFromBase64(compressed, encoded)) return tile;
+
+    juce::MemoryInputStream source(compressed.getData(), compressed.getDataSize(), false);
+    juce::GZIPDecompressorInputStream stream(&source, false, juce::GZIPDecompressorInputStream::gzipFormat);
+    std::array<juce::uint8, kWidth * kHeight> samples{};
+    if (stream.read(samples.data(), static_cast<int>(samples.size())) != static_cast<int>(samples.size())) return tile;
+
+    // A brightness bias along a sampled edge would otherwise repeat as a vertical line.
+    std::array<int, kWidth> columnTotals{};
+    for (int y = 0; y < kHeight; ++y)
+        for (int x = 0; x < kWidth; ++x)
+            columnTotals[x] += samples[y * kWidth + x];
+
+    for (int y = 0; y < kHeight; ++y)
+        for (int x = 0; x < kWidth; ++x)
+        {
+            const auto shade =
+                static_cast<float>(samples[y * kWidth + x]) - static_cast<float>(columnTotals[x]) / kHeight;
+            const auto tint = shade > 0 ? juce::Colours::white : juce::Colours::black;
+            const auto opacity = std::min(0.35f, std::abs(shade) * (shade > 0 ? 0.0025f : 0.008f));
+            const auto pixel = tint.withAlpha(opacity);
+            const auto mirrorX = tile.getWidth() - 1 - x;
+            const auto mirrorY = tile.getHeight() - 1 - y;
+            tile.setPixelAt(x, y, pixel);
+            tile.setPixelAt(mirrorX, y, pixel);
+            tile.setPixelAt(x, mirrorY, pixel);
+            tile.setPixelAt(mirrorX, mirrorY, pixel);
+        }
+    return tile;
+}
+
+void drawGraphiteFrame(juce::Graphics& g, juce::Rectangle<float> face, float radius)
+{
+    using namespace colors::graphite;
+    const auto seam = face.expanded(1.25f).translated(0.0f, 0.45f);
+    g.setGradientFill(
+        {kGroove.withAlpha(0.42f * kFrameOpacity),
+         0.0f,
+         seam.getY(),
+         kGroove.withAlpha(0.72f * kFrameOpacity),
+         0.0f,
+         seam.getBottom(),
+         false});
+    g.drawRoundedRectangle(seam, radius + 1.25f, 1.6f);
+
+    juce::ColourGradient bevel(
+        kSecondary.withAlpha(0.56f),
+        face.getX(),
+        face.getY(),
+        kSecondary.withAlpha(0.47f),
+        face.getX(),
+        face.getBottom(),
+        false);
+    bevel.addColour(0.045, kEdge.withAlpha(0.55f));
+    bevel.addColour(0.955, kEdge.withAlpha(0.50f));
+    bevel.multiplyOpacity(kFrameOpacity);
+    g.setGradientFill(bevel);
+    g.drawRoundedRectangle(face, radius, 1.05f);
+
+    const auto inset = face.reduced(1.4f);
+    g.setGradientFill(
+        {kGroove.withAlpha(0.68f * kFrameOpacity),
+         0.0f,
+         inset.getY(),
+         kGroove.withAlpha(0.25f * kFrameOpacity),
+         0.0f,
+         inset.getBottom(),
+         false});
+    g.drawRoundedRectangle(inset, radius - 1.4f, 1.0f);
 }
 
 void drawGraphiteMetalCap(juce::Graphics& g, juce::Rectangle<float> face, juce::Colour mark, bool active)
@@ -202,6 +287,7 @@ public:
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down)
         override;
     void drawButtonText(juce::Graphics&, juce::TextButton&, bool highlighted, bool down) override;
+    void drawLabel(juce::Graphics&, juce::Label&) override;
     void drawToggleButton(juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
     void drawHeader(juce::Graphics&, juce::Rectangle<int>, int leftButtonEnd, int rightButtonStart) const override;
     std::array<int, 4> headerButtonWidths() const override;
@@ -242,6 +328,33 @@ public:
 };
 
 } // namespace
+
+void MatchGEQLookAndFeel::drawGraphitePanel(
+    juce::Graphics& g,
+    juce::Rectangle<float> face,
+    juce::Colour top,
+    juce::Colour bottom,
+    float radius)
+{
+    using namespace colors::graphite;
+    const auto topY = face.getY();
+    const auto bottomY = face.getBottom();
+    g.setColour(kGroove.withAlpha(0.8f));
+    g.fillRoundedRectangle(face.translated(0.0f, 1.8f), radius);
+    g.setGradientFill({top, 0.0f, topY, bottom, 0.0f, bottomY, false});
+    g.fillRoundedRectangle(face, radius);
+
+    static const auto texture = makeGraphiteTexture();
+    g.setTiledImageFill(texture, 0, 0, 1.0f);
+    g.fillRoundedRectangle(face.reduced(0.6f), radius - 0.6f);
+    drawGraphiteFrame(g, face, radius);
+}
+
+void MatchGEQLookAndFeel::drawGraphitePanel(juce::Graphics& g, juce::Rectangle<int> bounds)
+{
+    using namespace colors::graphite;
+    drawGraphitePanel(g, bounds.toFloat().reduced(0.5f), kChassis.brighter(0.04f), kChassis.darker(0.26f), 6.0f);
+}
 
 MatchGEQLookAndFeel::MatchGEQLookAndFeel()
 {
@@ -340,9 +453,11 @@ void HardwareGraphiteLookAndFeel::drawButtonBackground(
     bool down)
 {
     using namespace colors::graphite;
-    const bool isMatchButton = button.getButtonText() == "Match";
-    const auto accent = isMatchButton ? kAccent : juce::Colours::transparentBlack;
-    const auto tone = isMatchButton ? background.darker(0.11f) : background;
+    const auto& id = button.getComponentID();
+    const bool emphasized =
+        button.isEnabled() && (id == "match-apply" || (id == "match-option" && button.getToggleState()));
+    const auto accent = emphasized ? kAccent : juce::Colours::transparentBlack;
+    const auto tone = emphasized ? background.darker(0.11f) : background;
     drawGraphiteButtonFace(g, graphiteButtonFace(button), tone, accent, highlighted, down);
 }
 
@@ -350,7 +465,39 @@ void HardwareGraphiteLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextBu
 {
     const auto colourId =
         button.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId;
-    drawGraphiteButtonCaption(g, button, button.findColour(colourId));
+    const auto colour = button.findColour(colourId).withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.43f);
+    const auto& id = button.getComponentID();
+    const auto face = graphiteButtonFace(button).toNearestInt();
+    if (id == "match-settings" || id == "match-references")
+    {
+        auto textBounds = face.withTrimmedLeft(13).withTrimmedRight(22);
+        const bool references = id == "match-references";
+        if (references) textBounds = textBounds.withHeight(19);
+        drawGraphiteButtonCaption(
+            g,
+            button,
+            colour,
+            textBounds,
+            references ? juce::Justification::centredLeft : juce::Justification::centred);
+        g.setColour(colour);
+        const auto x = static_cast<float>(face.getRight() - 13);
+        const auto y = static_cast<float>(face.getCentreY());
+        juce::Path chevron;
+        chevron.startNewSubPath(x - 4.0f, y - 2.0f);
+        chevron.lineTo(x, y + 2.0f);
+        chevron.lineTo(x + 4.0f, y - 2.0f);
+        g.strokePath(chevron, juce::PathStrokeType(1.25f));
+        return;
+    }
+    drawGraphiteButtonCaption(g, button, colour, face.reduced(4, 0));
+}
+
+void HardwareGraphiteLookAndFeel::drawLabel(juce::Graphics& g, juce::Label& label)
+{
+    if (label.getComponentID() == "match-popup")
+        drawGraphitePanel(g, label.getLocalBounds().withTrimmedBottom(2));
+    else
+        MatchGEQLookAndFeel::drawLabel(g, label);
 }
 
 void HardwareGraphiteLookAndFeel::drawToggleButton(
@@ -362,7 +509,7 @@ void HardwareGraphiteLookAndFeel::drawToggleButton(
     using namespace colors::graphite;
     const auto accent = button.getToggleState() ? colors::kBypassOn : juce::Colours::transparentBlack;
     drawGraphiteButtonFace(g, graphiteButtonFace(button), kMetalDark, accent, highlighted, down);
-    drawGraphiteButtonCaption(g, button, kText);
+    drawGraphiteButtonCaption(g, button, kText, graphiteButtonFace(button).toNearestInt().reduced(4, 0));
 }
 
 void MatchGEQLookAndFeel::drawLinearSlider(
@@ -549,14 +696,14 @@ void MatchGEQLookAndFeel::drawComboBox(
     int,
     int,
     int,
-    juce::ComboBox&)
+    juce::ComboBox& box)
 {
     auto bounds = juce::Rectangle<float>(0, 0, static_cast<float>(width), static_cast<float>(height)).reduced(0.5f);
 
-    g.setColour(colors::kButtonBackground);
+    g.setColour(box.findColour(juce::ComboBox::backgroundColourId));
     g.fillRoundedRectangle(bounds, 4.0f);
 
-    g.setColour(colors::kSliderBorder);
+    g.setColour(box.findColour(juce::ComboBox::outlineColourId));
     g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
 
     // Arrow
@@ -564,7 +711,7 @@ void MatchGEQLookAndFeel::drawComboBox(
     auto arrowCY = static_cast<float>(height) * 0.5f;
     juce::Path arrow;
     arrow.addTriangle(arrowX, arrowCY - 3.0f, arrowX + 10.0f, arrowCY - 3.0f, arrowX + 5.0f, arrowCY + 3.0f);
-    g.setColour(colors::kTextSecondary);
+    g.setColour(box.findColour(juce::ComboBox::arrowColourId));
     g.fillPath(arrow);
 }
 

@@ -5,10 +5,11 @@
 namespace gui
 {
 
-ControlBar::ControlBar(eq_core::IEqModel& model) : model_(model)
+ControlBar::ControlBar(eq_core::IEqModel& model, bool graphite) : model_(model)
 {
-    panelToggleButton_.setButtonText("Match");
-    panelToggleButton_.setTooltip("Open / close Match panel");
+    panelToggleButton_.setButtonText(graphite ? "Settings" : "Match");
+    panelToggleButton_.setTooltip(graphite ? "Open match settings" : "Open / close Match panel");
+    if (graphite) panelToggleButton_.setComponentID("match-settings");
     panelToggleButton_.onClick = [this]()
     {
         if (onPanelToggled) onPanelToggled();

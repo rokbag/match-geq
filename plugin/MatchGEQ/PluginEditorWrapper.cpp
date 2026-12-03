@@ -10,7 +10,7 @@ PluginEditorWrapper::PluginEditorWrapper(PluginProcessor& processor)
           processor.getOutputGainParam())
 {
     editor_.onIrSizeChanged = [&processor](int size) { processor.setIrSize(size); };
-    editor_.setInitialIrSize(processor.getIrSize());
+    refreshIrSize();
     editor_.setDisplayRange(processor.getMaxCorrectionDb());
     displayedLimitDb_ = processor.getMaxCorrectionDb();
     addAndMakeVisible(editor_);
@@ -29,12 +29,24 @@ PluginEditorWrapper::~PluginEditorWrapper()
 void PluginEditorWrapper::timerCallback()
 {
     processor_.refreshEditorState();
-    editor_.setInitialIrSize(processor_.getIrSize(), processor_.getIrSize() != processor_.getActiveIrSize());
+    refreshIrSize();
     if (displayedLimitDb_ != processor_.getMaxCorrectionDb())
     {
         displayedLimitDb_ = processor_.getMaxCorrectionDb();
         editor_.setDisplayRange(displayedLimitDb_);
     }
+}
+
+void PluginEditorWrapper::refreshIrSize()
+{
+    const auto requested = processor_.getIrSize();
+    const auto active = processor_.getActiveIrSize();
+    if (requested == displayedIrSize_ && active == displayedActiveIrSize_) return;
+
+    displayedIrSize_ = requested;
+    displayedActiveIrSize_ = active;
+    editor_.setInitialIrSize(active);
+    if (requested != active) editor_.setInitialIrSize(requested, true);
 }
 
 void PluginEditorWrapper::resized()
