@@ -1,7 +1,7 @@
 #include "EqPanel.hpp"
 
 #include "eq_core/FrequencyTable.hpp"
-#include "theme/Colors.hpp"
+#include "theme/MatchGEQLookAndFeel.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -66,9 +66,8 @@ void EqPanel::setRange(float maxDb)
 
 void EqPanel::resized()
 {
-    auto bounds = getLocalBounds();
-    bounds.removeFromLeft(kScaleLabelWidth);
-    bounds.removeFromRight(kScaleLabelWidth);
+    const auto gutter = MatchGEQLookAndFeel::forComponent(*this).scaleGutter();
+    const auto bounds = getLocalBounds().reduced(gutter, 0);
     sliderArea_ = bounds;
 
     float sliderWidthF = static_cast<float>(bounds.getWidth()) / eq_core::kNumBands;
@@ -86,27 +85,41 @@ void EqPanel::paint(juce::Graphics& g)
 
     float step = (currentMaxDb_ >= 10.0f) ? 3.0f : 2.0f;
 
-    g.setFont(juce::FontOptions(10.0f));
+    const auto& theme = MatchGEQLookAndFeel::forComponent(*this);
+    const auto font = theme.scaleFont();
+    g.setFont(font);
+    const int labelHeight = juce::roundToInt(font.getHeight()) + 4;
+    const auto textGap = theme.scaleTextGap();
+    const auto left = static_cast<float>(sliderArea_.getX());
+    const auto right = static_cast<float>(sliderArea_.getRight());
 
     for (float db = -currentMaxDb_; db <= currentMaxDb_ + 0.01f; db += step)
     {
         float y = sliders_[0]->getYForGain(db);
         bool isZero = (std::abs(db) < 0.01f);
 
-        g.setColour(isZero ? juce::Colours::white.withAlpha(0.20f) : colors::kGridMajor);
-        g.drawHorizontalLine(
-            static_cast<int>(y), static_cast<float>(sliderArea_.getX()), static_cast<float>(sliderArea_.getRight()));
+        theme.drawBandGridLine(g, static_cast<int>(y), left, right, isZero);
+        if (db < currentMaxDb_)
+        {
+            constexpr int kIntervalsPerMajorTick = 4;
+            for (int tick = 1; tick < kIntervalsPerMajorTick; ++tick)
+            {
+                const auto minorDb = db + static_cast<float>(tick) * step / kIntervalsPerMajorTick;
+                theme.drawBandMinorTick(g, juce::roundToInt(sliders_[0]->getYForGain(minorDb)), left, right);
+            }
+        }
 
         juce::String label = isZero ? "0" : (db > 0 ? "+" : "") + juce::String(static_cast<int>(db));
-        g.setColour(colors::kTextSecondary);
+        g.setColour(theme.findColour(MatchGEQLookAndFeel::secondaryTextColourId));
+        const auto labelTop = juce::roundToInt(y) - labelHeight / 2;
         g.drawText(
-            label, 0, static_cast<int>(y) - 7, kScaleLabelWidth - 3, 14, juce::Justification::centredRight, false);
+            label, 0, labelTop, sliderArea_.getX() - textGap, labelHeight, juce::Justification::centredRight, false);
         g.drawText(
             label,
-            getRight() - kScaleLabelWidth + 2,
-            static_cast<int>(y) - 7,
-            kScaleLabelWidth - 3,
-            14,
+            sliderArea_.getRight() + textGap,
+            labelTop,
+            getWidth() - sliderArea_.getRight() - textGap,
+            labelHeight,
             juce::Justification::centredLeft,
             false);
     }

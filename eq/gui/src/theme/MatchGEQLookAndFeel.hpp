@@ -2,6 +2,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
+
 namespace gui
 {
 
@@ -9,6 +11,56 @@ class MatchGEQLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
     MatchGEQLookAndFeel();
+
+    static std::unique_ptr<MatchGEQLookAndFeel> create(bool graphite);
+    static const MatchGEQLookAndFeel& forComponent(const juce::Component&);
+
+    enum ColourIds
+    {
+        plotTopColourId = 0x2460000,
+        plotBottomColourId,
+        plotGridColourId,
+        plotMajorGridColourId,
+        secondaryTextColourId,
+        activeCurveColourId,
+        suggestedCurveColourId,
+        referenceCurveColourId,
+        legendBackgroundColourId,
+    };
+
+    virtual void drawHeader(juce::Graphics&, juce::Rectangle<int>, int leftButtonEnd, int rightButtonStart) const;
+    virtual std::array<int, 4> headerButtonWidths() const;
+    virtual juce::BorderSize<int> headerButtonInsets() const;
+    virtual juce::Font panelFont(float height) const;
+    virtual juce::Font scaleFont() const;
+    virtual juce::Font frequencyFont() const;
+    virtual int scaleGutter() const;
+    virtual float plotCornerRadius() const;
+    virtual void drawPlotRim(juce::Graphics&, juce::Rectangle<float>) const;
+    virtual juce::Rectangle<float> plotGridBounds(juce::Rectangle<float>) const;
+    virtual juce::Rectangle<float> plotScaleBounds(juce::Rectangle<float>) const;
+    virtual juce::Font plotAxisFont() const;
+    virtual void drawPlotLegend(
+        juce::Graphics&,
+        juce::Rectangle<float> bounds,
+        float plotRight,
+        bool showSuggestion,
+        bool showReference) const;
+    virtual int scaleTextGap() const;
+    virtual void drawFrequencyRange(
+        juce::Graphics&,
+        juce::Rectangle<int>,
+        float lowX,
+        float highX,
+        float lowFadeX,
+        float highFadeX,
+        float lowBand,
+        float highBand,
+        bool lowActive,
+        bool highActive) const;
+    virtual void drawBandGridLine(juce::Graphics&, int y, float left, float right, bool isZero) const;
+    virtual void drawBandMinorTick(juce::Graphics&, int y, float left, float right) const;
+    virtual juce::String formatBandFrequency(float hz) const;
 
     void drawLinearSlider(
         juce::Graphics&,

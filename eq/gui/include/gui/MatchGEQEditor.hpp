@@ -48,6 +48,7 @@ private:
     eq_core::IEqModel& model_;
     eq_core::IMatchingStatus& status_;
     eq_core::IMatchingController& controller_;
+    const bool graphite_;
     std::unique_ptr<MatchGEQLookAndFeel> lookAndFeel_;
     std::unique_ptr<ControlBar> controlBar_;
     std::unique_ptr<EqCurveDisplay> curveDisplay_;

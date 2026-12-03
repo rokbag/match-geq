@@ -23,8 +23,6 @@ public:
     float getMaxDb() const { return currentMaxDb_; }
 
 private:
-    static constexpr int kScaleLabelWidth = 30;
-
     eq_core::IEqModel& model_;
     std::array<std::unique_ptr<BandSlider>, eq_core::kNumBands> sliders_;
     float currentMaxDb_ = 6.0f;

@@ -38,4 +38,23 @@ inline const juce::Colour kLearnActive{0xFFFF4444};
 inline const juce::Colour kBypassOn{0xFFFFA500};
 inline const juce::Colour kButtonBackground{0xFF2A2A34};
 
+namespace graphite
+{
+inline constexpr float kPlotCornerRadius = 6.0f;
+inline constexpr float kFrameOpacity = 0.67f;
+inline constexpr int kRangeBottomInset = 5;
+inline const juce::Colour kChassis{0xFF1E1F20};
+inline const juce::Colour kEdge{0xFF626567};
+inline const juce::Colour kGroove{0xFF080909};
+inline const juce::Colour kAccent{0xFF61D8D2};
+inline const juce::Colour kMetalLight{0xFF818588};
+inline const juce::Colour kMetalDark{0xFF303234};
+inline const juce::Colour kText{0xFFE7E6E2};
+inline const juce::Colour kSecondary{0xFFBDBFBC};
+inline const juce::Colour kPlot{0xFF08090A};
+inline const juce::Colour kGrid{0x3BBDC4C6};
+inline const juce::Colour kSuggestion{0xFFFF7828};
+inline const juce::Colour kReference{0xFFD27BF4};
+} // namespace graphite
+
 } // namespace gui::colors

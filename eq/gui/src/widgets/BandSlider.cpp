@@ -8,6 +8,7 @@ namespace gui
 BandSlider::BandSlider(int bandIndex, float frequency) : bandIndex_(bandIndex)
 {
     slider_.setSliderStyle(juce::Slider::LinearVertical);
+    slider_.setComponentID("eq-band-fader");
     slider_.setRange(-6.0, 6.0, 0.1);
     slider_.setValue(0.0, juce::dontSendNotification);
     slider_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 52, 18);

@@ -1,8 +1,10 @@
 #include "MatchGEQLookAndFeel.hpp"
 
 #include "Colors.hpp"
+#include "eq_core/FrequencyTable.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace gui
 {
@@ -10,7 +12,236 @@ namespace gui
 namespace
 {
 constexpr float kButtonFontSize = 14.0f;
+
+juce::Font graphiteFont(float height, float spacing = 0.035f)
+{
+    return juce::Font(juce::FontOptions(height)).withHorizontalScale(0.82f).withExtraKerningFactor(spacing);
 }
+
+juce::Rectangle<float> graphiteButtonFace(const juce::Button& button)
+{
+    return button.getLocalBounds().toFloat().reduced(1.5f, 1.0f).withTrimmedBottom(4.0f);
+}
+
+void drawGraphiteButtonFace(
+    juce::Graphics& g,
+    juce::Rectangle<float> face,
+    juce::Colour base,
+    juce::Colour accent,
+    bool highlighted,
+    bool down)
+{
+    using namespace colors::graphite;
+    if (face.isEmpty()) return;
+
+    constexpr float kCorner = 5.7f;
+    const auto shadow = face.translated(0.0f, down ? 1.0f : 2.4f);
+    for (int layer = 3; layer > 0; --layer)
+    {
+        const auto spread = static_cast<float>(layer) * 0.75f;
+        g.setColour(juce::Colours::black.withAlpha(0.21f));
+        g.fillRoundedRectangle(shadow.expanded(spread), kCorner + spread);
+    }
+
+    const auto tone = down ? base.darker(0.23f) : (highlighted ? base.brighter(0.045f) : base);
+    juce::ColourGradient satin(
+        tone.brighter(0.038f), 0.0f, face.getY(), tone.darker(0.015f), 0.0f, face.getBottom(), false);
+    satin.addColour(0.56, tone.darker(0.20f));
+    g.setGradientFill(satin);
+    g.fillRoundedRectangle(face, kCorner);
+
+    const auto inner = face.reduced(1.3f);
+    juce::ColourGradient softSides(
+        juce::Colours::black.withAlpha(0.28f),
+        inner.getX(),
+        0.0f,
+        juce::Colours::black.withAlpha(0.29f),
+        inner.getRight(),
+        0.0f,
+        false);
+    softSides.addColour(0.23, juce::Colours::transparentBlack);
+    softSides.addColour(0.77, juce::Colours::transparentBlack);
+    g.setGradientFill(softSides);
+    g.fillRoundedRectangle(inner, kCorner - 1.0f);
+
+    const auto edge = face.reduced(0.55f);
+    juce::ColourGradient bevel(
+        kSecondary.withAlpha(0.8f), 0.0f, edge.getY(), kEdge.withAlpha(0.85f), 0.0f, edge.getBottom(), false);
+    bevel.addColour(0.64, kEdge.darker(0.32f));
+    g.setGradientFill(bevel);
+    g.drawRoundedRectangle(edge, kCorner - 0.4f, 1.0f);
+
+    if (!accent.isTransparent())
+    {
+        g.setColour(accent.withAlpha(highlighted ? 1.0f : 0.93f));
+        g.drawRoundedRectangle(edge, kCorner - 0.4f, 1.15f);
+    }
+}
+
+void drawGraphiteButtonCaption(juce::Graphics& g, const juce::Button& button, juce::Colour colour)
+{
+    // Keep unit symbols such as dB in their conventional case.
+    const auto text = button.getButtonText();
+    const auto label = text.endsWith(" dB") ? text : text.toUpperCase();
+    const auto bounds = graphiteButtonFace(button).toNearestInt().reduced(4, 0);
+    const auto captionHeight = std::min(19.5f, static_cast<float>(bounds.getHeight()));
+    g.setFont(juce::Font(juce::FontOptions(captionHeight)).withHorizontalScale(0.73f).withExtraKerningFactor(0.09f));
+    g.setColour(juce::Colours::black.withAlpha(0.8f));
+    g.drawFittedText(label, bounds.translated(0, 1), juce::Justification::centred, 1);
+    g.setColour(colour);
+    g.drawFittedText(label, bounds, juce::Justification::centred, 1);
+}
+
+void drawGraphiteMetalCap(juce::Graphics& g, juce::Rectangle<float> face, juce::Colour mark, bool active)
+{
+    using namespace colors::graphite;
+    if (face.isEmpty()) return;
+
+    constexpr float kCorner = 3.2f;
+    for (int layer = 3; layer > 0; --layer)
+    {
+        const auto spread = static_cast<float>(layer) * 0.6f;
+        g.setColour(juce::Colours::black.withAlpha(0.24f));
+        g.fillRoundedRectangle(face.expanded(spread).translated(0.0f, 1.7f), kCorner + spread);
+    }
+
+    const auto centre = active ? kMetalLight.brighter(0.16f) : kMetalLight;
+    const auto low = active ? kMetalDark.brighter(0.09f) : kMetalDark;
+    juce::ColourGradient body(
+        centre.brighter(0.12f), 0.0f, face.getY(), low.brighter(0.05f), 0.0f, face.getBottom(), false);
+    body.addColour(0.2, centre);
+    body.addColour(0.56, low);
+    body.addColour(0.8, low.darker(0.19f));
+    g.setGradientFill(body);
+    g.fillRoundedRectangle(face, kCorner);
+
+    const auto inner = face.reduced(0.7f);
+    juce::ColourGradient shade(
+        juce::Colours::black.withAlpha(0.32f),
+        inner.getX(),
+        0.0f,
+        juce::Colours::black.withAlpha(0.27f),
+        inner.getRight(),
+        0.0f,
+        false);
+    shade.addColour(0.29, juce::Colours::transparentBlack);
+    shade.addColour(0.74, juce::Colours::transparentBlack);
+    g.setGradientFill(shade);
+    g.fillRoundedRectangle(inner, kCorner - 0.5f);
+
+    const auto rim = face.reduced(0.45f);
+    juce::ColourGradient bevel(
+        kText.withAlpha(0.72f), 0.0f, rim.getY(), kSecondary.withAlpha(0.44f), 0.0f, rim.getBottom(), false);
+    bevel.addColour(0.67, juce::Colours::black.withAlpha(0.54f));
+    g.setGradientFill(bevel);
+    g.drawRoundedRectangle(rim, kCorner - 0.3f, 0.9f);
+
+    const auto markWidth = face.getWidth() * 0.58f;
+    const auto markFace = juce::Rectangle<float>(markWidth, 1.25f).withCentre(face.getCentre().translated(0.0f, 0.2f));
+    g.setColour(kGroove.withAlpha(0.85f));
+    g.fillRoundedRectangle(markFace.expanded(0.6f).translated(0.0f, 0.35f), 0.8f);
+    g.setColour(mark);
+    g.fillRoundedRectangle(markFace, 0.6f);
+}
+
+void drawGraphiteFader(juce::Graphics& g, juce::Slider& slider, float x, float position)
+{
+    using namespace colors::graphite;
+    const bool sideFader = slider.getComponentID() != "eq-band-fader";
+    const float slotWidth = sideFader ? 6.0f : 4.2f;
+    constexpr float kTickSpacing = 9.0f;
+    const float top = slider.getPositionOfValue(slider.getMaximum());
+    const float bottom = slider.getPositionOfValue(slider.getMinimum());
+    const float rest = slider.getMinimum() < 0.0 ? slider.getPositionOfValue(0.0) : bottom;
+    const juce::Rectangle<float> slot(x - slotWidth / 2.0f, top, slotWidth, bottom - top);
+
+    g.setColour(kSecondary.withAlpha(0.24f));
+    g.fillRoundedRectangle(slot.translated(0.55f, 0.9f), 2.0f);
+    g.setColour(kGroove);
+    g.fillRoundedRectangle(slot, 2.0f);
+    const auto active = juce::Rectangle<float>(x - 0.75f, std::min(rest, position), 1.5f, std::abs(rest - position));
+    const auto halo = active.expanded(1.45f, 0.0f);
+    juce::ColourGradient glow(
+        kAccent.withAlpha(0.0f), halo.getX(), 0.0f, kAccent.withAlpha(0.0f), halo.getRight(), 0.0f, false);
+    glow.addColour(0.5, kAccent.withAlpha(0.28f));
+    g.setGradientFill(glow);
+    g.fillRoundedRectangle(halo, 1.8f);
+
+    g.setColour(kAccent.interpolatedWith(juce::Colours::white, 0.27f));
+    g.fillRoundedRectangle(active, 0.75f);
+
+    if (sideFader)
+    {
+        g.setColour(kSecondary.withAlpha(0.6f));
+        for (auto tick = top + 2.0f; tick <= bottom; tick += kTickSpacing)
+            g.drawHorizontalLine(juce::roundToInt(tick), x + 9.0f, x + 18.0f);
+    }
+
+    const auto capWidth = std::min(sideFader ? 39.0f : 28.0f, static_cast<float>(slider.getWidth()) - 4.0f);
+    const auto face = juce::Rectangle<float>(capWidth, sideFader ? 20.0f : 14.0f).withCentre({x, position});
+    drawGraphiteMetalCap(
+        g, face, sideFader ? kAccent.interpolatedWith(kText, 0.3f) : kText, slider.isMouseOverOrDragging());
+}
+
+class HardwareGraphiteLookAndFeel final : public MatchGEQLookAndFeel
+{
+public:
+    HardwareGraphiteLookAndFeel();
+
+    void drawLinearSlider(
+        juce::Graphics&,
+        int x,
+        int y,
+        int width,
+        int height,
+        float sliderPos,
+        float minSliderPos,
+        float maxSliderPos,
+        juce::Slider::SliderStyle,
+        juce::Slider&) override;
+    void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down)
+        override;
+    void drawButtonText(juce::Graphics&, juce::TextButton&, bool highlighted, bool down) override;
+    void drawToggleButton(juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
+    void drawHeader(juce::Graphics&, juce::Rectangle<int>, int leftButtonEnd, int rightButtonStart) const override;
+    std::array<int, 4> headerButtonWidths() const override;
+    juce::BorderSize<int> headerButtonInsets() const override;
+    juce::Font panelFont(float height) const override;
+    juce::Font scaleFont() const override;
+    juce::Font frequencyFont() const override;
+    int scaleGutter() const override;
+    float plotCornerRadius() const override;
+    void drawPlotRim(juce::Graphics&, juce::Rectangle<float>) const override;
+    juce::Rectangle<float> plotGridBounds(juce::Rectangle<float>) const override;
+    juce::Rectangle<float> plotScaleBounds(juce::Rectangle<float>) const override;
+    juce::Font plotAxisFont() const override;
+    void drawPlotLegend(
+        juce::Graphics&,
+        juce::Rectangle<float> bounds,
+        float plotRight,
+        bool showSuggestion,
+        bool showReference) const override;
+    int scaleTextGap() const override;
+    juce::Font getLabelFont(juce::Label&) override;
+    juce::Label* createSliderTextBox(juce::Slider&) override;
+    juce::Slider::SliderLayout getSliderLayout(juce::Slider&) override;
+    void drawFrequencyRange(
+        juce::Graphics&,
+        juce::Rectangle<int>,
+        float lowX,
+        float highX,
+        float lowFadeX,
+        float highFadeX,
+        float lowBand,
+        float highBand,
+        bool lowActive,
+        bool highActive) const override;
+    void drawBandGridLine(juce::Graphics&, int y, float left, float right, bool isZero) const override;
+    void drawBandMinorTick(juce::Graphics&, int y, float left, float right) const override;
+    juce::String formatBandFrequency(float hz) const override;
+};
+
+} // namespace
 
 MatchGEQLookAndFeel::MatchGEQLookAndFeel()
 {
@@ -39,6 +270,99 @@ MatchGEQLookAndFeel::MatchGEQLookAndFeel()
     setColour(juce::PopupMenu::textColourId, colors::kTextPrimary);
     setColour(juce::PopupMenu::highlightedBackgroundColourId, colors::kSliderActiveFill);
     setColour(juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
+
+    setColour(plotTopColourId, colors::kBackground.darker(0.3f));
+    setColour(plotBottomColourId, colors::kBackground.brighter(0.05f));
+    setColour(plotGridColourId, colors::kGridMajor);
+    setColour(plotMajorGridColourId, juce::Colours::white.withAlpha(0.12f));
+    setColour(secondaryTextColourId, colors::kTextSecondary);
+    setColour(activeCurveColourId, colors::kCurveActive);
+    setColour(suggestedCurveColourId, colors::kCurveSuggested);
+    setColour(referenceCurveColourId, colors::kRefSpectrum);
+    setColour(legendBackgroundColourId, colors::kBackground.withAlpha(0.72f));
+}
+
+std::unique_ptr<MatchGEQLookAndFeel> MatchGEQLookAndFeel::create(bool graphite)
+{
+    if (graphite) return std::make_unique<HardwareGraphiteLookAndFeel>();
+    return std::make_unique<MatchGEQLookAndFeel>();
+}
+
+const MatchGEQLookAndFeel& MatchGEQLookAndFeel::forComponent(const juce::Component& component)
+{
+    if (const auto* theme = dynamic_cast<const MatchGEQLookAndFeel*>(&component.getLookAndFeel())) return *theme;
+    static const MatchGEQLookAndFeel fallback;
+    return fallback;
+}
+
+HardwareGraphiteLookAndFeel::HardwareGraphiteLookAndFeel()
+{
+    using namespace colors::graphite;
+    setColour(juce::ResizableWindow::backgroundColourId, kChassis);
+    setColour(juce::Slider::textBoxTextColourId, kText);
+    setColour(juce::TextButton::buttonColourId, kMetalDark);
+    setColour(juce::TextButton::textColourOffId, kText);
+    setColour(plotTopColourId, kPlot.darker(0.25f));
+    setColour(plotBottomColourId, kPlot);
+    setColour(plotGridColourId, kGrid);
+    setColour(plotMajorGridColourId, kSecondary.withAlpha(0.36f));
+    setColour(secondaryTextColourId, kText.withAlpha(0.90f));
+    setColour(activeCurveColourId, kText);
+    setColour(suggestedCurveColourId, kSuggestion);
+    setColour(referenceCurveColourId, kReference);
+    setColour(legendBackgroundColourId, kPlot.withAlpha(0.92f));
+}
+
+void HardwareGraphiteLookAndFeel::drawLinearSlider(
+    juce::Graphics& g,
+    int x,
+    int y,
+    int width,
+    int height,
+    float sliderPos,
+    float minSliderPos,
+    float maxSliderPos,
+    juce::Slider::SliderStyle style,
+    juce::Slider& slider)
+{
+    if (style == juce::Slider::LinearVertical)
+        drawGraphiteFader(g, slider, static_cast<float>(x + width / 2), sliderPos);
+    else
+        MatchGEQLookAndFeel::drawLinearSlider(
+            g, x, y, width, height, sliderPos, minSliderPos, maxSliderPos, style, slider);
+}
+
+void HardwareGraphiteLookAndFeel::drawButtonBackground(
+    juce::Graphics& g,
+    juce::Button& button,
+    const juce::Colour& background,
+    bool highlighted,
+    bool down)
+{
+    using namespace colors::graphite;
+    const bool isMatchButton = button.getButtonText() == "Match";
+    const auto accent = isMatchButton ? kAccent : juce::Colours::transparentBlack;
+    const auto tone = isMatchButton ? background.darker(0.11f) : background;
+    drawGraphiteButtonFace(g, graphiteButtonFace(button), tone, accent, highlighted, down);
+}
+
+void HardwareGraphiteLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button, bool, bool)
+{
+    const auto colourId =
+        button.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId;
+    drawGraphiteButtonCaption(g, button, button.findColour(colourId));
+}
+
+void HardwareGraphiteLookAndFeel::drawToggleButton(
+    juce::Graphics& g,
+    juce::ToggleButton& button,
+    bool highlighted,
+    bool down)
+{
+    using namespace colors::graphite;
+    const auto accent = button.getToggleState() ? colors::kBypassOn : juce::Colours::transparentBlack;
+    drawGraphiteButtonFace(g, graphiteButtonFace(button), kMetalDark, accent, highlighted, down);
+    drawGraphiteButtonCaption(g, button, kText);
 }
 
 void MatchGEQLookAndFeel::drawLinearSlider(
@@ -82,8 +406,7 @@ void MatchGEQLookAndFeel::drawLinearSlider(
             if (fillBottom - fillTop > 1.0f)
             {
                 g.setColour(colors::kSliderActiveFill);
-                g.fillRoundedRectangle(
-                    trackX - trackWidth * 0.5f, fillTop, trackWidth, fillBottom - fillTop, 1.5f);
+                g.fillRoundedRectangle(trackX - trackWidth * 0.5f, fillTop, trackWidth, fillBottom - fillTop, 1.5f);
             }
         }
 
@@ -108,7 +431,6 @@ void MatchGEQLookAndFeel::drawLinearSlider(
         // Border
         g.setColour(colors::kSliderBorder.withAlpha(0.85f));
         g.drawRoundedRectangle(thumbRect, 2.0f, 1.0f);
-
     }
     else if (style == juce::Slider::LinearHorizontal)
     {
@@ -158,8 +480,7 @@ void MatchGEQLookAndFeel::drawButtonBackground(
     auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
     auto baseColour = backgroundColour.withAlpha(1.0f);
     const bool isMatchButton = button.getButtonText() == "Match";
-    if (isMatchButton)
-        baseColour = colors::kButtonBackground.brighter(0.04f);
+    if (isMatchButton) baseColour = colors::kButtonBackground.brighter(0.04f);
 
     if (isDown)
         baseColour = baseColour.brighter(0.08f);
@@ -200,8 +521,9 @@ void MatchGEQLookAndFeel::drawToggleButton(
 {
     auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
 
-    auto baseColour = button.getToggleState() ? colors::kBypassOn.withAlpha(0.20f).overlaidWith(colors::kButtonBackground)
-                                              : colors::kButtonBackground;
+    auto baseColour = button.getToggleState()
+        ? colors::kBypassOn.withAlpha(0.20f).overlaidWith(colors::kButtonBackground)
+        : colors::kButtonBackground;
     if (isDown)
         baseColour = baseColour.brighter(0.08f);
     else if (isHighlighted)
@@ -249,6 +571,518 @@ void MatchGEQLookAndFeel::drawComboBox(
 juce::Font MatchGEQLookAndFeel::getLabelFont(juce::Label&)
 {
     return juce::Font(juce::FontOptions(12.0f));
+}
+
+void MatchGEQLookAndFeel::drawHeader(juce::Graphics& g, juce::Rectangle<int> bounds, int, int) const
+{
+    juce::ColourGradient grad(
+        colors::kHeaderTop, 0.0f, 0.0f, colors::kHeaderBottom, 0.0f, static_cast<float>(bounds.getHeight()), false);
+    g.setGradientFill(grad);
+    g.fillRect(bounds);
+
+    g.setColour(juce::Colours::black.withAlpha(0.25f));
+    g.drawHorizontalLine(bounds.getHeight() - 1, 0.0f, static_cast<float>(bounds.getWidth()));
+
+    g.setColour(colors::kTextPrimary.withAlpha(0.92f));
+    g.setFont(juce::FontOptions(20.0f, juce::Font::bold));
+    g.drawText("MatchGEQ", bounds, juce::Justification::centred, false);
+}
+
+void HardwareGraphiteLookAndFeel::drawHeader(
+    juce::Graphics& g,
+    juce::Rectangle<int> bounds,
+    int leftButtonEnd,
+    int rightButtonStart) const
+{
+    const auto middle = bounds.getWidth() / 2;
+    const auto y = bounds.getHeight() / 2;
+    constexpr int kTitleHalfWidth = 116;
+    g.setColour(colors::graphite::kEdge);
+    g.drawHorizontalLine(y, static_cast<float>(leftButtonEnd + 16), static_cast<float>(middle - kTitleHalfWidth));
+    g.drawHorizontalLine(y, static_cast<float>(middle + kTitleHalfWidth), static_cast<float>(rightButtonStart - 16));
+    g.setFont(graphiteFont(32.0f, 0.19f));
+    g.setColour(juce::Colours::black.withAlpha(0.8f));
+    g.drawText("MATCHGEQ", bounds.translated(0, 1), juce::Justification::centred, false);
+    g.setColour(colors::graphite::kText);
+    g.drawText("MATCHGEQ", bounds, juce::Justification::centred, false);
+}
+
+std::array<int, 4> MatchGEQLookAndFeel::headerButtonWidths() const
+{
+    return {82, 66, 62, 74};
+}
+
+std::array<int, 4> HardwareGraphiteLookAndFeel::headerButtonWidths() const
+{
+    return {114, 88, 85, 92};
+}
+
+juce::BorderSize<int> MatchGEQLookAndFeel::headerButtonInsets() const
+{
+    return {6, 8, 6, 8};
+}
+
+juce::BorderSize<int> HardwareGraphiteLookAndFeel::headerButtonInsets() const
+{
+    return {3, 8, 3, 1};
+}
+
+juce::Font MatchGEQLookAndFeel::panelFont(float height) const
+{
+    return juce::Font(juce::FontOptions(height));
+}
+
+juce::Font HardwareGraphiteLookAndFeel::panelFont(float height) const
+{
+    return graphiteFont(height + 2.5f);
+}
+
+juce::Font MatchGEQLookAndFeel::scaleFont() const
+{
+    return panelFont(10.0f);
+}
+
+juce::Font HardwareGraphiteLookAndFeel::scaleFont() const
+{
+    return graphiteFont(17.0f);
+}
+
+juce::Font MatchGEQLookAndFeel::frequencyFont() const
+{
+    return panelFont(13.0f);
+}
+
+juce::Font HardwareGraphiteLookAndFeel::frequencyFont() const
+{
+    return graphiteFont(17.0f, 0.025f);
+}
+
+int MatchGEQLookAndFeel::scaleGutter() const
+{
+    return 30;
+}
+
+int HardwareGraphiteLookAndFeel::scaleGutter() const
+{
+    return 51;
+}
+
+float MatchGEQLookAndFeel::plotCornerRadius() const
+{
+    return 0.0f;
+}
+
+float HardwareGraphiteLookAndFeel::plotCornerRadius() const
+{
+    return colors::graphite::kPlotCornerRadius;
+}
+
+void MatchGEQLookAndFeel::drawPlotRim(juce::Graphics&, juce::Rectangle<float>) const {}
+
+void HardwareGraphiteLookAndFeel::drawPlotRim(juce::Graphics& g, juce::Rectangle<float> bounds) const
+{
+    using namespace colors::graphite;
+    const auto rim = bounds.reduced(0.7f);
+    g.setColour(juce::Colours::black.withAlpha(0.64f * kFrameOpacity));
+    g.drawRoundedRectangle(rim.reduced(1.0f), kPlotCornerRadius - 1.7f, 1.2f);
+
+    juce::ColourGradient bevel(
+        kSecondary.withAlpha(0.68f), 0.0f, rim.getY(), kSecondary.withAlpha(0.67f), 0.0f, rim.getBottom(), false);
+    bevel.addColour(0.045, kEdge.withAlpha(0.59f));
+    bevel.addColour(0.955, kEdge.withAlpha(0.59f));
+    bevel.multiplyOpacity(kFrameOpacity);
+    g.setGradientFill(bevel);
+    g.drawRoundedRectangle(rim, kPlotCornerRadius - 0.7f, 1.15f);
+}
+
+juce::Rectangle<float> MatchGEQLookAndFeel::plotGridBounds(juce::Rectangle<float> bounds) const
+{
+    return bounds;
+}
+
+juce::Rectangle<float> MatchGEQLookAndFeel::plotScaleBounds(juce::Rectangle<float> bounds) const
+{
+    return bounds.reduced(0.0f, bounds.getHeight() * 0.05f);
+}
+
+juce::Rectangle<float> HardwareGraphiteLookAndFeel::plotGridBounds(juce::Rectangle<float> bounds) const
+{
+    return plotScaleBounds(bounds);
+}
+
+juce::Rectangle<float> HardwareGraphiteLookAndFeel::plotScaleBounds(juce::Rectangle<float> bounds) const
+{
+    constexpr float kAxisMargin = 28.0f;
+    return bounds.reduced(0.0f, kAxisMargin);
+}
+
+juce::Font MatchGEQLookAndFeel::plotAxisFont() const
+{
+    return panelFont(10.0f);
+}
+
+juce::Font HardwareGraphiteLookAndFeel::plotAxisFont() const
+{
+    return graphiteFont(16.0f, 0.02f);
+}
+
+namespace
+{
+
+struct PlotLegendEntry
+{
+    const char* text;
+    juce::Colour colour;
+    bool visible;
+    bool dashed;
+};
+
+void drawPlotSwatch(
+    juce::Graphics& g,
+    const PlotLegendEntry& entry,
+    juce::Point<float> start,
+    float length,
+    float thickness)
+{
+    const auto end = start.translated(length, 0.0f);
+    g.setColour(entry.colour);
+    if (entry.dashed)
+    {
+        constexpr float kDashes[] = {4.0f, 3.0f};
+        juce::Path line;
+        line.startNewSubPath(start);
+        line.lineTo(end);
+        juce::Path dashed;
+        juce::PathStrokeType(thickness).createDashedStroke(dashed, line, kDashes, 2);
+        g.fillPath(dashed);
+    }
+    else
+    {
+        g.drawLine({start, end}, thickness);
+    }
+}
+
+} // namespace
+
+void MatchGEQLookAndFeel::drawPlotLegend(
+    juce::Graphics& g,
+    juce::Rectangle<float> bounds,
+    float plotRight,
+    bool showSuggestion,
+    bool showReference) const
+{
+    const PlotLegendEntry entries[] = {
+        {"EQ", findColour(activeCurveColourId), true, false},
+        {"Suggested", findColour(suggestedCurveColourId), showSuggestion, false},
+        {"Reference", findColour(referenceCurveColourId), showReference, true},
+    };
+    constexpr float kWidth = 96.0f;
+    constexpr float kRowHeight = 16.0f;
+    constexpr float kPaddingX = 6.0f;
+    constexpr float kPaddingY = 5.0f;
+    constexpr float kSwatchWidth = 12.0f;
+    constexpr float kSwatchGap = 4.0f;
+    const auto rowCount = 1 + static_cast<int>(showSuggestion) + static_cast<int>(showReference);
+    const auto height = kPaddingY * 2.0f + static_cast<float>(rowCount) * kRowHeight;
+    const juce::Rectangle<float> legend(plotRight - kWidth - 4.0f, bounds.getY() + 4.0f, kWidth, height);
+
+    g.setColour(findColour(legendBackgroundColourId));
+    g.fillRoundedRectangle(legend, 3.0f);
+    g.setColour(findColour(plotGridColourId));
+    g.drawRoundedRectangle(legend, 3.0f, 0.75f);
+    g.setFont(panelFont(10.0f));
+
+    auto row = legend.reduced(kPaddingX, kPaddingY);
+    for (const auto& entry : entries)
+    {
+        if (!entry.visible) continue;
+        const auto item = row.removeFromTop(kRowHeight);
+        drawPlotSwatch(g, entry, {item.getX(), item.getCentreY()}, kSwatchWidth, entry.dashed ? 1.5f : 1.0f);
+        g.setColour(findColour(secondaryTextColourId));
+        g.drawText(entry.text, item.withTrimmedLeft(kSwatchWidth + kSwatchGap), juce::Justification::centredLeft);
+    }
+}
+
+void HardwareGraphiteLookAndFeel::drawPlotLegend(
+    juce::Graphics& g,
+    juce::Rectangle<float> bounds,
+    float,
+    bool showSuggestion,
+    bool showReference) const
+{
+    const PlotLegendEntry entries[] = {
+        {"Effective EQ", findColour(activeCurveColourId), true, false},
+        {"Suggestion", findColour(suggestedCurveColourId), showSuggestion, false},
+        {"Reference", findColour(referenceCurveColourId), showReference, true},
+    };
+    constexpr float kSwatchWidth = 23.0f;
+    constexpr float kSwatchGap = 8.0f;
+    constexpr float kItemGap = 24.0f;
+    const auto font = graphiteFont(15.0f, 0.025f);
+    const auto headerHeight = plotGridBounds(bounds).getY() - bounds.getY();
+    const auto header = bounds.withHeight(headerHeight);
+    const auto itemWidth = [&](const PlotLegendEntry& entry)
+    { return kSwatchWidth + kSwatchGap + juce::GlyphArrangement::getStringWidth(font, entry.text); };
+
+    float width = -kItemGap;
+    for (const auto& entry : entries)
+        if (entry.visible) width += itemWidth(entry) + kItemGap;
+
+    auto row = header.withSizeKeepingCentre(width, headerHeight);
+    g.setFont(font);
+    for (const auto& entry : entries)
+    {
+        if (!entry.visible) continue;
+        const auto item = row.removeFromLeft(itemWidth(entry));
+        drawPlotSwatch(g, entry, {item.getX(), item.getCentreY()}, kSwatchWidth, 1.7f);
+        g.setColour(findColour(secondaryTextColourId));
+        g.drawText(
+            entry.text,
+            item.withTrimmedLeft(kSwatchWidth + kSwatchGap).withTrimmedRight(-1.0f),
+            juce::Justification::centredLeft,
+            false);
+        row.removeFromLeft(kItemGap);
+    }
+}
+
+int MatchGEQLookAndFeel::scaleTextGap() const
+{
+    return 3;
+}
+
+int HardwareGraphiteLookAndFeel::scaleTextGap() const
+{
+    return 20;
+}
+
+juce::Font HardwareGraphiteLookAndFeel::getLabelFont(juce::Label& label)
+{
+    const auto* slider = dynamic_cast<const juce::Slider*>(label.getParentComponent());
+    if (slider != nullptr && slider->getSliderStyle() == juce::Slider::LinearVertical)
+        return graphiteFont(slider->getComponentID() == "eq-band-fader" ? 14.5f : 18.5f);
+    return MatchGEQLookAndFeel::getLabelFont(label);
+}
+
+juce::Label* HardwareGraphiteLookAndFeel::createSliderTextBox(juce::Slider& slider)
+{
+    auto* label = MatchGEQLookAndFeel::createSliderTextBox(slider);
+    if (slider.getComponentID() == "eq-band-fader")
+        label->setColour(juce::Label::textColourId, colors::graphite::kSecondary);
+    return label;
+}
+
+juce::Slider::SliderLayout HardwareGraphiteLookAndFeel::getSliderLayout(juce::Slider& slider)
+{
+    auto layout = MatchGEQLookAndFeel::getSliderLayout(slider);
+    if (slider.getComponentID() == "eq-band-fader")
+    {
+        constexpr int kBandReadoutLift = 6;
+        constexpr int kBandReadoutGap = 10;
+        layout.textBoxBounds.translate(0, -kBandReadoutLift);
+        layout.sliderBounds.removeFromBottom(kBandReadoutGap);
+    }
+    return layout;
+}
+
+void MatchGEQLookAndFeel::drawBandGridLine(juce::Graphics& g, int y, float left, float right, bool isZero) const
+{
+    g.setColour(isZero ? juce::Colours::white.withAlpha(0.20f) : colors::kGridMajor);
+    g.drawHorizontalLine(y, left, right);
+}
+
+void MatchGEQLookAndFeel::drawBandMinorTick(juce::Graphics&, int, float, float) const {}
+
+namespace
+{
+
+void drawScaleTicks(juce::Graphics& g, int y, float left, float right, float length)
+{
+    constexpr float kGap = 2.5f;
+    g.drawHorizontalLine(y, left - kGap - length, left - kGap);
+    g.drawHorizontalLine(y, right + kGap, right + kGap + length);
+}
+
+} // namespace
+
+juce::String MatchGEQLookAndFeel::formatBandFrequency(float hz) const
+{
+    return hz >= 1000.0f ? juce::String(hz / 1000.0f, 1) + "k" : juce::String(static_cast<int>(hz));
+}
+
+juce::String HardwareGraphiteLookAndFeel::formatBandFrequency(float hz) const
+{
+    const bool isKilohertz = hz >= 1000.0f;
+    auto label = juce::String(isKilohertz ? hz / 1000.0f : hz, 2).trimCharactersAtEnd("0").trimCharactersAtEnd(".");
+    return isKilohertz ? label + "k" : label;
+}
+
+void HardwareGraphiteLookAndFeel::drawBandGridLine(juce::Graphics& g, int y, float left, float right, bool isZero) const
+{
+    g.setColour(colors::graphite::kSecondary.withAlpha(0.7f));
+    drawScaleTicks(g, y, left, right, 10.0f);
+    if (isZero)
+    {
+        g.setColour(colors::graphite::kEdge);
+        g.drawHorizontalLine(y, left, right);
+    }
+}
+
+void HardwareGraphiteLookAndFeel::drawBandMinorTick(juce::Graphics& g, int y, float left, float right) const
+{
+    g.setColour(colors::graphite::kSecondary.withAlpha(0.53f));
+    drawScaleTicks(g, y, left, right, 4.5f);
+}
+
+namespace
+{
+
+juce::Path rangeEnvelope(float width, float top, float bottom, float lowX, float highX, float lowFadeX, float highFadeX)
+{
+    juce::Path path;
+    path.startNewSubPath(0.0f, bottom);
+    path.lineTo(lowFadeX, bottom);
+    path.lineTo(lowX, top);
+    path.lineTo(highX, top);
+    path.lineTo(highFadeX, bottom);
+    path.lineTo(width, bottom);
+    path.closeSubPath();
+    return path;
+}
+
+} // namespace
+
+void MatchGEQLookAndFeel::drawFrequencyRange(
+    juce::Graphics& g,
+    juce::Rectangle<int> bounds,
+    float lowX,
+    float highX,
+    float lowFadeX,
+    float highFadeX,
+    float,
+    float,
+    bool lowActive,
+    bool highActive) const
+{
+    constexpr float kTrackH = 2.0f;
+    constexpr float kHandleR = 5.0f;
+    const auto w = static_cast<float>(bounds.getWidth());
+    const auto h = static_cast<float>(bounds.getHeight());
+    const auto trackY = h * 0.5f;
+    const auto trap = rangeEnvelope(w, 0.0f, h, lowX, highX, lowFadeX, highFadeX);
+    g.setColour(colors::kCurveActive.withAlpha(0.08f));
+    g.fillPath(trap);
+
+    // Track: inactive portions
+    g.setColour(juce::Colours::white.withAlpha(0.12f));
+    g.fillRect(0.0f, trackY - kTrackH * 0.5f, w, kTrackH);
+
+    // Track: active segment between handles
+    g.setColour(colors::kSliderActiveFill);
+    g.fillRect(lowX, trackY - kTrackH * 0.5f, highX - lowX, kTrackH);
+
+    // Handles
+    auto drawHandle = [&](float x, bool active)
+    {
+        juce::Colour fill =
+            active ? colors::kSliderActiveFill.withAlpha(1.0f) : colors::kSliderActiveFill.withAlpha(0.75f);
+        g.setColour(fill);
+        g.fillEllipse(x - kHandleR, trackY - kHandleR, kHandleR * 2.0f, kHandleR * 2.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.35f));
+        g.drawEllipse(x - kHandleR, trackY - kHandleR, kHandleR * 2.0f, kHandleR * 2.0f, 1.0f);
+    };
+
+    drawHandle(lowX, lowActive);
+    drawHandle(highX, highActive);
+}
+
+void HardwareGraphiteLookAndFeel::drawFrequencyRange(
+    juce::Graphics& g,
+    juce::Rectangle<int> bounds,
+    float lowX,
+    float highX,
+    float lowFadeX,
+    float highFadeX,
+    float lowBand,
+    float highBand,
+    bool lowActive,
+    bool highActive) const
+{
+    using namespace colors::graphite;
+    const auto w = static_cast<float>(bounds.getWidth());
+    const auto h = static_cast<float>(bounds.getHeight());
+    const auto trackY = h * 0.5f;
+    constexpr float kEnvelopeTop = 12.0f;
+    const auto envelopeBottom = h - kRangeBottomInset;
+    const auto trap = rangeEnvelope(w, kEnvelopeTop, envelopeBottom, lowX, highX, lowFadeX, highFadeX);
+    g.setGradientFill(
+        {kAccent.withAlpha(0.24f), 0.0f, kEnvelopeTop, kAccent.withAlpha(0.09f), 0.0f, envelopeBottom, false});
+    g.fillPath(trap);
+
+    juce::Path contour;
+    contour.startNewSubPath(lowFadeX, envelopeBottom);
+    contour.lineTo(lowX, kEnvelopeTop);
+    contour.lineTo(highX, kEnvelopeTop);
+    contour.lineTo(highFadeX, envelopeBottom);
+    g.setGradientFill(
+        {kAccent.withAlpha(0.90f), 0.0f, kEnvelopeTop, kAccent.withAlpha(0.29f), 0.0f, envelopeBottom, false});
+    g.strokePath(contour, juce::PathStrokeType(1.0f, juce::PathStrokeType::curved));
+    g.setColour(kAccent.withAlpha(0.2f));
+    g.fillRect(lowX, kEnvelopeTop - 1.0f, highX - lowX, 2.6f);
+    g.setColour(kAccent.interpolatedWith(juce::Colours::white, 0.32f));
+    g.drawHorizontalLine(juce::roundToInt(kEnvelopeTop), lowX, highX);
+
+    auto frequencyLabel = [](float band)
+    {
+        const auto lower = static_cast<int>(band);
+        const auto upper = std::min(lower + 1, static_cast<int>(eq_core::kIsoFrequencies.size()) - 1);
+        const auto lowerHz = eq_core::kIsoFrequencies[lower];
+        const auto upperHz = eq_core::kIsoFrequencies[upper];
+        const auto hz = lowerHz * std::pow(upperHz / lowerHz, band - static_cast<float>(lower));
+        if (hz < 1000.0f) return juce::String(juce::roundToInt(hz)) + " Hz";
+        return juce::String(hz / 1000.0f, 2).trimCharactersAtEnd("0").trimCharactersAtEnd(".") + " kHz";
+    };
+    constexpr int kReadoutWidth = 66;
+    constexpr int kReadoutInset = 24;
+    g.setFont(graphiteFont(16.0f));
+    const auto drawReadout = [&](float band, juce::Rectangle<int> area, juce::Justification placement)
+    {
+        const auto text = frequencyLabel(band);
+        g.setColour(kGroove);
+        g.drawText(text, area.translated(0, 1), placement);
+        g.setColour(kText);
+        g.drawText(text, area, placement);
+    };
+    const auto readoutRow = bounds.translated(0, -2);
+    drawReadout(
+        lowBand, readoutRow.withTrimmedLeft(kReadoutInset).withWidth(kReadoutWidth), juce::Justification::centredLeft);
+    drawReadout(
+        highBand,
+        readoutRow.withTrimmedRight(kReadoutInset).removeFromRight(kReadoutWidth),
+        juce::Justification::centredRight);
+
+    auto handle = [&](float x, bool active)
+    {
+        const auto face = juce::Rectangle<float>(12.0f, h - 8.0f).withCentre({x, trackY});
+        g.setColour(juce::Colours::black.withAlpha(0.62f));
+        g.fillRoundedRectangle(face.expanded(0.8f).translated(0.0f, 1.4f), 2.7f);
+        const auto top = active ? kMetalLight.brighter(0.78f) : kMetalLight.brighter(0.56f);
+        juce::ColourGradient body(top, x, face.getY(), kMetalDark, x, face.getBottom(), false);
+        body.addColour(0.40, kMetalLight.brighter(0.16f));
+        body.addColour(0.82, kMetalDark.brighter(0.15f));
+        g.setGradientFill(body);
+        g.fillRoundedRectangle(face, 2.3f);
+
+        const auto rim = face.reduced(0.45f);
+        g.setGradientFill({kText.withAlpha(0.75f), x, rim.getY(), kGroove.withAlpha(0.8f), x, rim.getBottom(), false});
+        g.drawRoundedRectangle(rim, 1.9f, 0.8f);
+        const auto index = face.reduced(5.2f, 5.0f);
+        g.setColour(kGroove.withAlpha(0.75f));
+        g.fillRoundedRectangle(index.expanded(0.5f, 0.6f), 0.65f);
+        g.setColour(kAccent.interpolatedWith(juce::Colours::white, 0.2f));
+        g.fillRoundedRectangle(index, 0.55f);
+    };
+    handle(lowX, lowActive);
+    handle(highX, highActive);
 }
 
 } // namespace gui

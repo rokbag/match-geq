@@ -1,6 +1,6 @@
 #include "ControlBar.hpp"
 
-#include "theme/Colors.hpp"
+#include "theme/MatchGEQLookAndFeel.hpp"
 
 namespace gui
 {
@@ -53,29 +53,22 @@ ControlBar::ControlBar(eq_core::IEqModel& model) : model_(model)
 
 void ControlBar::paint(juce::Graphics& g)
 {
-    juce::ColourGradient grad(
-        colors::kHeaderTop, 0.0f, 0.0f, colors::kHeaderBottom, 0.0f, static_cast<float>(getHeight()), false);
-    g.setGradientFill(grad);
-    g.fillRect(getLocalBounds());
-
-    g.setColour(juce::Colours::black.withAlpha(0.25f));
-    g.drawHorizontalLine(getHeight() - 1, 0.0f, static_cast<float>(getWidth()));
-
-    g.setColour(colors::kTextPrimary.withAlpha(0.92f));
-    g.setFont(juce::FontOptions(20.0f, juce::Font::bold));
-    g.drawText("MatchGEQ", getLocalBounds(), juce::Justification::centred, false);
+    MatchGEQLookAndFeel::forComponent(*this).drawHeader(
+        g, getLocalBounds(), panelToggleButton_.getRight(), resetButton_.getX());
 }
 
 void ControlBar::resized()
 {
-    auto bounds = getLocalBounds().reduced(8, 6);
-    panelToggleButton_.setBounds(bounds.removeFromLeft(82));
+    const auto& theme = MatchGEQLookAndFeel::forComponent(*this);
+    const auto [matchWidth, resetWidth, rangeWidth, bypassWidth] = theme.headerButtonWidths();
+    auto bounds = theme.headerButtonInsets().subtractedFrom(getLocalBounds());
+    panelToggleButton_.setBounds(bounds.removeFromLeft(matchWidth));
 
-    bypassButton_.setBounds(bounds.removeFromRight(74));
+    bypassButton_.setBounds(bounds.removeFromRight(bypassWidth));
     bounds.removeFromRight(6);
-    rangeButton_.setBounds(bounds.removeFromRight(62));
+    rangeButton_.setBounds(bounds.removeFromRight(rangeWidth));
     bounds.removeFromRight(6);
-    resetButton_.setBounds(bounds.removeFromRight(66));
+    resetButton_.setBounds(bounds.removeFromRight(resetWidth));
 }
 
 void ControlBar::setRangeText(const juce::String& text)

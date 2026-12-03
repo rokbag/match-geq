@@ -1,16 +1,18 @@
 #include "FrequencyLabels.hpp"
 
 #include "eq_core/FrequencyTable.hpp"
-#include "theme/Colors.hpp"
+#include "theme/MatchGEQLookAndFeel.hpp"
 
 namespace gui
 {
 
 void FrequencyLabels::paint(juce::Graphics& g)
 {
-    auto bounds = getLocalBounds();
-    g.setFont(juce::FontOptions(13.0f));
-    g.setColour(colors::kTextSecondary);
+    const auto& theme = MatchGEQLookAndFeel::forComponent(*this);
+    const auto font = theme.frequencyFont();
+    const auto bounds = getLocalBounds();
+    g.setFont(font);
+    g.setColour(theme.findColour(MatchGEQLookAndFeel::secondaryTextColourId));
 
     int numBands = static_cast<int>(eq_core::kIsoFrequencies.size());
     float colWidth = static_cast<float>(bounds.getWidth()) / numBands;
@@ -20,12 +22,7 @@ void FrequencyLabels::paint(juce::Graphics& g)
 
     for (int i = 0; i < numBands; i += step)
     {
-        float freq = eq_core::kIsoFrequencies[i];
-        juce::String label;
-        if (freq >= 1000.0f)
-            label = juce::String(freq / 1000.0f, 1) + "k";
-        else
-            label = juce::String(static_cast<int>(freq));
+        const auto label = theme.formatBandFrequency(eq_core::kIsoFrequencies[i]);
 
         g.drawText(
             label,
