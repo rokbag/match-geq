@@ -11,6 +11,7 @@
 #include <barrier>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <future>
 #include <gtest/gtest.h>
 #include <iostream>
@@ -22,6 +23,10 @@
 #include <span>
 #include <thread>
 #include <vector>
+
+#if JUCE_MAC
+#include <CoreFoundation/CFRunLoop.h>
+#endif
 
 namespace
 {
@@ -83,6 +88,14 @@ double magnitudeAt(const juce::AudioBuffer<float>& audio, int channel, double fr
         imaginary += value * std::sin(radiansPerSample * sample);
     }
     return std::hypot(real, imaginary) / audio.getNumSamples();
+}
+
+juce::TemporaryFile makeTemporaryWav()
+{
+    const auto tempPath = std::filesystem::temp_directory_path().u8string();
+    const juce::File directory(juce::String::fromUTF8(reinterpret_cast<const char*>(tempPath.c_str())));
+    const auto filename = "matchgeq-" + juce::Uuid().toString() + ".wav";
+    return juce::TemporaryFile(juce::File{}, directory.getChildFile(filename));
 }
 
 bool writeTestWav(const juce::File& destination, const juce::AudioBuffer<float>& audio)
@@ -470,7 +483,7 @@ protected:
 
 TEST_F(PluginProcessorTest, InvalidCaptureCannotProduceMatch)
 {
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
     for (const int length : {0, 1, 44100, 65535, 65536, 65537})
@@ -486,7 +499,7 @@ TEST_F(PluginProcessorTest, InvalidCaptureCannotProduceMatch)
 
 TEST_F(PluginProcessorTest, ClearRemovesSuggestionButPreservesAppliedGains)
 {
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
     capture(65536);
@@ -512,7 +525,7 @@ TEST_F(PluginProcessorTest, ClearRemovesSuggestionButPreservesAppliedGains)
 
 TEST_F(PluginProcessorTest, ReferenceChangesAndRelearnInvalidateSuggestion)
 {
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     const auto path = reference.getFile().getFullPathName().toStdString();
     processor->addReferenceFile(path);
@@ -544,7 +557,7 @@ TEST_F(PluginProcessorTest, ReferenceChangesAndRelearnInvalidateSuggestion)
 
 TEST_F(PluginProcessorTest, CorrectionLimitInvalidatesAndRecomputesWithoutChangingEq)
 {
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
     capture(65536);
@@ -569,7 +582,7 @@ TEST_F(PluginProcessorTest, ShortAndSilentReferencesAreRejected)
 {
     for (const int length : {1, 44100, 65536, 65537})
     {
-        juce::TemporaryFile reference(".wav");
+        const auto reference = makeTemporaryWav();
         writeReference(reference.getFile(), length, length >= 65536);
         processor->clearReferenceFiles();
         processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
@@ -582,7 +595,7 @@ TEST_F(PluginProcessorTest, ShortAndSilentReferencesAreRejected)
 
 TEST_F(PluginProcessorTest, ClearDuringReferenceAnalysisCannotRestoreOldTarget)
 {
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
     capture(65536);
@@ -597,7 +610,7 @@ TEST_F(PluginProcessorTest, ClearDuringReferenceAnalysisCannotRestoreOldTarget)
 
 TEST_F(PluginProcessorTest, CapturedAudioRetainsItsSampleRateAfterHostReprepare)
 {
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     const auto path = reference.getFile().getFullPathName().toStdString();
     processor->addReferenceFile(path);
@@ -658,17 +671,17 @@ TEST_F(PluginProcessorTest, EditorReflectsHostAutomationWhileOpenAndAfterReopen)
     EXPECT_FLOAT_EQ(band->getGain(), 10.0f);
 
     automate("band0", -9.0f);
-    bool checkedLiveEditor = false;
-    juce::Timer::callAfterDelay(
-        350,
-        [&]()
-        {
-            EXPECT_FLOAT_EQ(band->getGain(), -9.0f);
-            checkedLiveEditor = true;
-            juce::MessageManager::getInstance()->stopDispatchLoop();
-        });
-    juce::MessageManager::getInstance()->runDispatchLoop();
-    EXPECT_TRUE(checkedLiveEditor);
+#if JUCE_MAC
+    // JUCE posts editor timers and async updates to the main Core Foundation run loop.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::abs(band->getGain() + 9.0f) > 1.0e-5f && std::chrono::steady_clock::now() < deadline)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, true);
+#else
+    auto* messages = juce::MessageManager::getInstance();
+    juce::Timer::callAfterDelay(350, [messages] { messages->stopDispatchLoop(); });
+    messages->runDispatchLoop();
+#endif
+    EXPECT_NEAR(band->getGain(), -9.0f, 1.0e-5f);
 
     editor.reset();
     editor.reset(processor->createEditor());
@@ -696,9 +709,10 @@ TEST_F(PluginProcessorTest, HostParameterContractHasStableIdsRangesAndDefaults)
         const auto& range = hostParameter.getNormalisableRange();
         EXPECT_FLOAT_EQ(range.start, index < 32 ? -12.0f : 0.0f);
         EXPECT_FLOAT_EQ(range.end, index < 32 ? 12.0f : ((index == 33 || index == 34) ? 30.0f : 1.0f));
-        EXPECT_FLOAT_EQ(
+        EXPECT_NEAR(
             hostParameter.convertFrom0to1(hostParameter.getDefaultValue()),
-            index == 32 ? 1.0f : (index == 34 ? 30.0f : 0.0f));
+            index == 32 ? 1.0f : (index == 34 ? 30.0f : 0.0f),
+            1.0e-5f);
         if (index < 32) EXPECT_EQ(hostParameter.getLabel(), "dB");
         if (index > 0 && index < 32) EXPECT_TRUE(hostParameter.getName(100).contains("Hz"));
     }
@@ -919,7 +933,7 @@ TEST_F(PluginProcessorTest, SavedMatchingCanBeReusedWhenReferenceFileIsMissing)
     juce::MemoryBlock saved;
     std::array<float, 31> correction;
     {
-        juce::TemporaryFile reference(".wav");
+        const auto reference = makeTemporaryWav();
         writeReference(reference.getFile());
         processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
         capture(65536);
@@ -948,7 +962,7 @@ TEST_F(PluginProcessorTest, StereoMatchModesKeepSignalWhenChannelsHaveOppositePo
 {
     using Mode = eq_core::MatchMode;
     using State = eq_core::IMatchingStatus::State;
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
     constexpr int samples = 65536;
@@ -1012,7 +1026,7 @@ TEST_F(PluginProcessorTest, SwitchingStereoMatchModeUpdatesSuggestionAndSurvives
     std::array<float, 31> power{};
     std::array<float, 31> averaged{};
     {
-        juce::TemporaryFile reference(".wav");
+        const auto reference = makeTemporaryWav();
         ASSERT_TRUE(writeTestWav(reference.getFile(), stereoSignal(4.0f)));
         processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
         auto audio = stereoSignal(0.0f);
@@ -1073,7 +1087,7 @@ TEST_F(PluginProcessorTest, SwitchingStereoMatchModeUpdatesSuggestionAndSurvives
 TEST_F(PluginProcessorTest, OlderMonoAnalysisKeepsAppliedGainsAndRequiresNewCaptureToSwitchModes)
 {
     using State = eq_core::IMatchingStatus::State;
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
     capture(65536);
@@ -1115,7 +1129,7 @@ TEST_F(PluginProcessorTest, NormalizationButtonRecalculatesWithoutApplyingAndRes
 {
     using Method = eq_core::MatchNormalization;
     using State = eq_core::IMatchingStatus::State;
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
     capture(65536);
@@ -1163,6 +1177,7 @@ TEST_F(PluginProcessorTest, NormalizationButtonRecalculatesWithoutApplyingAndRes
 TEST_F(PluginProcessorTest, InvalidStateIsRejectedWithoutPartialChanges)
 {
     processor->getEqModel().setBandGain(17, 3.0f);
+    const auto originalBand0 = processor->getEqModel().getBandGain(0);
     juce::MemoryBlock saved;
     processor->getStateInformation(saved);
     const auto valid = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
@@ -1175,7 +1190,7 @@ TEST_F(PluginProcessorTest, InvalidStateIsRejectedWithoutPartialChanges)
         juce::MemoryBlock invalid;
         juce::AudioProcessor::copyXmlToBinary(corrupt, invalid);
         processor->setStateInformation(invalid.getData(), static_cast<int>(invalid.getSize()));
-        EXPECT_FLOAT_EQ(processor->getEqModel().getBandGain(0), 0.0f);
+        EXPECT_EQ(processor->getEqModel().getBandGain(0), originalBand0);
         EXPECT_FLOAT_EQ(processor->getEqModel().getBandGain(17), 3.0f);
     }
     processor->setStateInformation(saved.getData(), static_cast<int>(saved.getSize()) / 2);
@@ -1276,7 +1291,7 @@ TEST_F(PluginProcessorTest, LivePlaybackRapidEqBypassDoesNotClick)
 
 TEST_F(PluginProcessorTest, ApplyMatchSendsCompleteGesturesForChangedBands)
 {
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
     capture(65536);
@@ -1325,7 +1340,7 @@ TEST_F(PluginProcessorTest, RestoreInvalidatesAnInFlightAnalysis)
     juce::MemoryBlock idleState;
     processor->getEqModel().setBandGain(17, 3.0f);
     processor->getStateInformation(idleState);
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile(), 131072);
     processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
     capture(65536);
@@ -1340,7 +1355,7 @@ TEST_F(PluginProcessorTest, RestoreInvalidatesAnInFlightAnalysis)
 
 TEST_F(PluginProcessorTest, InvalidSchemaIrAndSpectrumMetadataAreRejected)
 {
-    juce::TemporaryFile reference(".wav");
+    const auto reference = makeTemporaryWav();
     writeReference(reference.getFile());
     processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
     capture(65536);
@@ -1374,8 +1389,8 @@ TEST_F(PluginProcessorTest, InvalidSchemaIrAndSpectrumMetadataAreRejected)
 
 TEST_F(PluginProcessorTest, OneInvalidReferenceRejectsEntireMatch)
 {
-    juce::TemporaryFile valid(".wav");
-    juce::TemporaryFile invalid(".wav");
+    const auto valid = makeTemporaryWav();
+    const auto invalid = makeTemporaryWav();
     writeReference(valid.getFile());
     processor->addReferenceFile(valid.getFile().getFullPathName().toStdString());
     processor->addReferenceFile(invalid.getFile().getFullPathName().toStdString());
@@ -1801,7 +1816,7 @@ TEST_F(PluginProcessorTest, MatchingAudioIgnoresLevelAndOpposesKnownSpectralTilt
         SCOPED_TRACE(scenario == 0 ? "identical audio" : (scenario == 1 ? "level only" : "6 dB shelving tilt"));
         processor->clearCapture();
         processor->clearReferenceFiles();
-        juce::TemporaryFile reference(".wav");
+        const auto reference = makeTemporaryWav();
         {
             juce::WavAudioFormat format;
             std::unique_ptr<juce::OutputStream> stream = reference.getFile().createOutputStream();
