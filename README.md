@@ -38,6 +38,18 @@ Close your DAW before replacing a previous build. Copy the entire bundle to the 
 
 On Windows, writing to the system VST3 directory requires administrator privileges.
 
+### If macOS blocks the downloaded VST3
+
+The macOS GitHub release uses an ad hoc signature and ships without Apple notarization. If macOS blocks a copy you downloaded from this repository's GitHub Releases, quit your DAW, copy the bundle to the VST3 directory above, and run these commands in Terminal.
+
+```sh
+plugin="$HOME/Library/Audio/Plug-Ins/VST3/MatchGEQ.vst3"
+xattr -rd com.apple.quarantine "$plugin"
+codesign --force --deep --sign - "$plugin"
+```
+
+Reopen your DAW and rescan plug-ins.
+
 ## Run the offline tests
 
 ```sh
