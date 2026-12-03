@@ -13,16 +13,6 @@ Close your DAW before replacing a previous build. Copy the entire bundle to the 
 | macOS | `MatchGEQ.vst3` | `~/Library/Audio/Plug-Ins/VST3/` |
 | macOS | `MatchGEQ.component` | `~/Library/Audio/Plug-Ins/Components/` |
 
-On Windows, the system plug-in directory requires administrator privileges. To copy the Debug VST3 using the repository script, run this from PowerShell:
-
-```powershell
-.\copy-vst3.ps1 -Configuration Debug
-```
-
-On macOS, the repository script copies the available Debug VST3 and Audio Unit bundles to your user plug-in directories:
-
-```sh
-bash install-plugin.sh
-```
+On Windows, writing to the system VST3 directory requires administrator privileges.
 
 For a different build configuration, replace `Debug` with that configuration in the artifact path and copy the bundle manually.
