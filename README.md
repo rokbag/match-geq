@@ -20,7 +20,21 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build --target MatchGEQ_VST3 MatchGEQ_Standalone
 ```
 
-On macOS, build the Audio Unit with `cmake --build build --target MatchGEQ_AU`. The builds appear under `build/plugin/MatchGEQ/MatchGEQ_artefacts/Debug/`. See the [installation instructions](PLUGIN_INSTALL.md) for plug-in directories.
+On macOS, build the Audio Unit with `cmake --build build --target MatchGEQ_AU`.
+
+## Install the plug-in
+
+Find the built bundles under `build/plugin/MatchGEQ/MatchGEQ_artefacts/Debug/`. VST3 is in the `VST3/` subdirectory and Audio Unit is in `AU/`. If you built a different configuration, use its name in place of `Debug`.
+
+Close your DAW before replacing a previous build. Copy the entire bundle to the directory below, then rescan plug-ins in the DAW.
+
+| Platform | Bundle | Installation directory |
+| --- | --- | --- |
+| Windows | `MatchGEQ.vst3` | `C:\Program Files\Common Files\VST3` |
+| macOS | `MatchGEQ.vst3` | `~/Library/Audio/Plug-Ins/VST3/` |
+| macOS | `MatchGEQ.component` | `~/Library/Audio/Plug-Ins/Components/` |
+
+On Windows, writing to the system VST3 directory requires administrator privileges.
 
 ## Run the offline tests
 
