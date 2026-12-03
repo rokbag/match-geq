@@ -2,6 +2,8 @@
 
 MatchGEQ is a 31-band graphic equalizer and reference-matching audio effect. It listens to the track passing through the plug-in, compares its spectrum with up to five reference files, and suggests a curve you can apply and adjust with the EQ sliders.
 
+![MatchGEQ with 31 EQ bands and a suggested correction ready to apply](docs/images/matchgeq.png)
+
 ## Match a reference
 
 1. Insert MatchGEQ on the track you want to shape.
