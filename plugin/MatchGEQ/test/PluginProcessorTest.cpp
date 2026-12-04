@@ -1387,17 +1387,37 @@ TEST_F(PluginProcessorTest, InvalidSchemaIrAndSpectrumMetadataAreRejected)
     }
 }
 
-TEST_F(PluginProcessorTest, OneInvalidReferenceRejectsEntireMatch)
+TEST_F(PluginProcessorTest, AnalyzeUsesValidReferencesAfterShortAndUnreadableFiles)
 {
+    using State = eq_core::IMatchingStatus::State;
     const auto valid = makeTemporaryWav();
-    const auto invalid = makeTemporaryWav();
+    const auto shortReference = makeTemporaryWav();
+    const auto missingReference = makeTemporaryWav();
     writeReference(valid.getFile());
-    processor->addReferenceFile(valid.getFile().getFullPathName().toStdString());
-    processor->addReferenceFile(invalid.getFile().getFullPathName().toStdString());
+    constexpr int shortReferenceSamples = 59797;
+    writeReference(shortReference.getFile(), shortReferenceSamples);
+    const auto validPath = valid.getFile().getFullPathName().toStdString();
+    processor->addReferenceFile(validPath);
     capture(65536);
     ASSERT_TRUE(waitForAnalysis());
-    EXPECT_EQ(processor->getMatchingStatus().getState(), eq_core::IMatchingStatus::State::Error);
-    EXPECT_FALSE(processor->getMatchingStatus().hasRefSpectrum());
+    ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    const auto expected = processor->getMatchingStatus().getLastCorrection();
+
+    processor->clearReferenceFiles();
+    processor->addReferenceFile(missingReference.getFile().getFullPathName().toStdString());
+    processor->addReferenceFile(shortReference.getFile().getFullPathName().toStdString());
+    processor->addReferenceFile(validPath);
+    const std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());
+    auto* drawer = findComponent<gui::MatchDrawer>(*editor);
+    ASSERT_NE(drawer, nullptr);
+    auto* analyze = findButton(*drawer, "Analyze");
+    ASSERT_NE(analyze, nullptr);
+    analyze->onClick();
+
+    ASSERT_TRUE(waitForAnalysis());
+    EXPECT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    EXPECT_TRUE(processor->getMatchingStatus().hasRefSpectrum());
+    EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), expected);
 }
 
 TEST_F(PluginProcessorTest, ReferenceAndLimitChangesPreserveLearningState)

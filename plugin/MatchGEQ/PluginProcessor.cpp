@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <utility>
 
 namespace
 {
@@ -132,6 +133,7 @@ void PluginProcessor::MatchingStatus::beginRevision(std::uint64_t revision, Stat
         revision_ = revision;
         state_ = state;
         lastCorrection_ = {};
+        referenceWarnings_.clear();
     }
     callbacks_.notify(-1, state);
 }
@@ -140,7 +142,8 @@ bool PluginProcessor::MatchingStatus::publishAnalysis(
     std::uint64_t revision,
     State state,
     const std::optional<std::array<float, eq_core::kNumBands>>& correction,
-    const std::optional<std::array<float, eq_core::kNumBands>>& refSpectrumBands)
+    const std::optional<std::array<float, eq_core::kNumBands>>& refSpectrumBands,
+    juce::StringArray referenceWarnings)
 {
     {
         const std::scoped_lock lock(mutex_);
@@ -150,10 +153,17 @@ bool PluginProcessor::MatchingStatus::publishAnalysis(
         lastCorrection_ = correction.value_or(std::array<float, eq_core::kNumBands>{});
         refSpectrumBands_ = refSpectrumBands.value_or(std::array<float, eq_core::kNumBands>{});
         hasRefSpectrum_ = refSpectrumBands.has_value();
+        referenceWarnings_ = std::move(referenceWarnings);
         state_ = state;
     }
     callbacks_.notify(-1, state);
     return true;
+}
+
+juce::StringArray PluginProcessor::MatchingStatus::takeReferenceWarnings()
+{
+    const std::scoped_lock lock(mutex_);
+    return std::exchange(referenceWarnings_, {});
 }
 
 void PluginProcessor::MatchingStatus::setCapturedDuration(float duration)
@@ -503,6 +513,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
         capturedSpectrum_ = restored->capturedSpectrum;
         capturedSampleRate_ = capturedSpectrum_ ? capturedSpectrum_->power.sampleRate : 0.0;
         refSpectrum_ = restored->referenceSpectrum;
+        referenceAnalysisIncomplete_ = false;
     }
     using State = eq_core::IMatchingStatus::State;
     const auto state = restored->analysisFailed
@@ -637,7 +648,7 @@ void PluginProcessor::queueAnalysis(
         job.capturedAudio = capturedAudio_;
         job.referenceFiles = referenceFiles_;
         job.capturedSpectrum = capturedSpectrum_;
-        job.refSpectrum = refSpectrum_;
+        if (kind != AnalysisKind::References || !referenceAnalysisIncomplete_) job.refSpectrum = refSpectrum_;
     }
 
     matchingStatus_.beginRevision(job.revision, eq_core::IMatchingStatus::State::Analyzing);
@@ -708,7 +719,9 @@ void PluginProcessor::processAnalysisJob(AnalysisJob job, std::stop_token stopTo
              (!refSpectrum->hasChannels() && capturedSpectrum->hasChannels())))
             refSpectrum.reset();
         bool referenceAnalysisFailed = false;
-        if (!refSpectrum && !job.referenceFiles.empty())
+        juce::StringArray referenceWarnings;
+        const bool analyzeReferenceFiles = !refSpectrum && !job.referenceFiles.empty();
+        if (analyzeReferenceFiles)
         {
             std::vector<StereoSpectrum> refSpectra;
             refSpectra.reserve(job.referenceFiles.size());
@@ -718,19 +731,33 @@ void PluginProcessor::processAnalysisJob(AnalysisJob job, std::stop_token stopTo
                 if (isCancelled())
                     return;
 
-                auto loaded = fileLoader_.loadStereo(juce::File(path.string()), targetSampleRate);
+                const juce::File file(path.string());
+                auto loaded = fileLoader_.loadStereo(file, targetSampleRate);
                 if (isCancelled()) return;
+
+                const auto filename = file.getFileName();
+                if (loaded.channels[0].empty())
+                {
+                    referenceWarnings.add(filename + " - could not read audio");
+                    continue;
+                }
+                if (loaded.channels[0].size() < kAnalysisFftSize)
+                {
+                    referenceWarnings.add(
+                        filename + " - too short (needs " + juce::String(kAnalysisFftSize) + " samples)");
+                    continue;
+                }
                 auto spectrum =
                     spectrumAnalyzer_.analyzeStereo(loaded.channels[0], loaded.channels[1], loaded.sampleRate);
                 if (!isUsableSpectrum(spectrum.power))
                 {
-                    referenceAnalysisFailed = true;
-                    break;
+                    referenceWarnings.add(filename + " - silent or invalid audio");
+                    continue;
                 }
                 refSpectra.push_back(std::move(spectrum));
             }
 
-            if (referenceAnalysisFailed || refSpectra.empty())
+            if (refSpectra.empty())
             {
                 referenceAnalysisFailed = true;
             }
@@ -770,9 +797,10 @@ void PluginProcessor::processAnalysisJob(AnalysisJob job, std::stop_token stopTo
                 return;
             capturedSpectrum_ = std::move(capturedSpectrum);
             refSpectrum_ = std::move(refSpectrum);
+            if (analyzeReferenceFiles) referenceAnalysisIncomplete_ = !referenceWarnings.isEmpty();
         }
 
-        matchingStatus_.publishAnalysis(job.revision, state, correction, refBands);
+        matchingStatus_.publishAnalysis(job.revision, state, correction, refBands, std::move(referenceWarnings));
     }
     catch (const std::exception&)
     {

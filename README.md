@@ -11,7 +11,7 @@ MatchGEQ is a 31-band graphic equalizer and reference-matching audio effect. It 
 3. Click **Learn**, play a representative section of your track, then click **Stop**.
 4. When the status reads **Ready to apply**, click **Apply Match**. Adjust the sliders to taste and use the plug-in's bypass to compare.
 
-Each reference and the input capture need at least 65,536 samples of non-silent audio. **Settings** lets you change how the matching engine combines stereo channels and centers the correction curve.
+The input capture and each usable reference need at least 65,536 samples of non-silent audio. MatchGEQ shows a warning for skipped files and analyzes the remaining references. **Settings** lets you change how the matching engine combines stereo channels and centers the correction curve.
 
 ## Build from source
 

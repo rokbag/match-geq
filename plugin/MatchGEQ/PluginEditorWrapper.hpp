@@ -21,4 +21,5 @@ private:
     int displayedIrSize_ = 0;
     int displayedActiveIrSize_ = 0;
     gui::MatchGEQEditor editor_;
+    juce::ScopedMessageBox referenceWarning_;
 };

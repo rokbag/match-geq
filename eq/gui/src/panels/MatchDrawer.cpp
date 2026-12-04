@@ -477,15 +477,15 @@ void MatchDrawer::updateStatusLabel()
         statusLabel_.setText(message, juce::dontSendNotification);
         statusLabel_.setTooltip(
             state == State::Error
-                ? "Capture and each reference need 65536 samples of non-silent audio. Learn again for short or quiet "
-                  "input. Replace short, quiet or unreadable files, then select Analyze."
+                ? "Matching needs a capture and at least one usable reference of 65536 non-silent samples or more. "
+                  "Learn again for short or quiet input, or add a usable reference and select Analyze."
                 : message);
         repaint(stripBounds_);
         return;
     }
     statusLabel_.setTooltip(
-        state == State::Error ? "Capture and every reference need at least 65536 samples of non-silent audio. Check "
-                                "short, silent or unreadable files, then analyze again."
+        state == State::Error ? "Matching needs a capture and at least one usable reference of 65536 non-silent "
+                                "samples or more. Check short, silent or unreadable audio, then analyze again."
                               : "");
     switch (state)
     {

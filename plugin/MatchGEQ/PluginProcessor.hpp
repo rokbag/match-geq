@@ -79,6 +79,8 @@ public:
     void refreshEditorState(); // Message thread only; host automation never calls GUI listeners.
 
 private:
+    friend class PluginEditorWrapper;
+
     void analyzeCapture(); // called automatically when LEARN stops
     void processAudio(juce::AudioBuffer<float>& buffer, bool hostBypassed);
     void prepareDryDelay();
@@ -142,7 +144,9 @@ private:
             std::uint64_t revision,
             State state,
             const std::optional<std::array<float, eq_core::kNumBands>>& correction,
-            const std::optional<std::array<float, eq_core::kNumBands>>& refSpectrumBands);
+            const std::optional<std::array<float, eq_core::kNumBands>>& refSpectrumBands,
+            juce::StringArray referenceWarnings = {});
+        juce::StringArray takeReferenceWarnings();
         void setCapturedDuration(float duration);
         void setReferenceFiles(std::vector<std::string> names);
         void clearRefSpectrum();
@@ -153,6 +157,7 @@ private:
         State state_ = State::Idle;
         std::atomic<float> capturedDuration_{0.0f};
         std::vector<std::string> refFileNames_;
+        juce::StringArray referenceWarnings_;
         std::array<float, eq_core::kNumBands> lastCorrection_{};
         std::array<float, eq_core::kNumBands> refSpectrumBands_{};
         bool hasRefSpectrum_ = false;
@@ -176,6 +181,7 @@ private:
     double capturedSampleRate_ = 0.0; // Protected by analysisMutex_; belongs to capturedAudio_.
     std::shared_ptr<const StereoSpectrum> capturedSpectrum_;
     std::shared_ptr<const StereoSpectrum> refSpectrum_;
+    bool referenceAnalysisIncomplete_ = false;
 
     std::atomic<int> irSize_{fft_eq::FftEq::kDefaultBlockSize};
     std::atomic<int> activeIrSize_{fft_eq::FftEq::kDefaultBlockSize};

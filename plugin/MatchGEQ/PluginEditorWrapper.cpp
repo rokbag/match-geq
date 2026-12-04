@@ -30,6 +30,18 @@ void PluginEditorWrapper::timerCallback()
 {
     processor_.refreshEditorState();
     refreshIrSize();
+    const auto warnings = processor_.matchingStatus_.takeReferenceWarnings();
+    if (!warnings.isEmpty())
+    {
+        referenceWarning_ = juce::AlertWindow::showScopedAsync(
+            juce::MessageBoxOptions()
+                .withIconType(juce::MessageBoxIconType::WarningIcon)
+                .withTitle("Skipped references")
+                .withMessage(warnings.joinIntoString("\n\n"))
+                .withButton("OK")
+                .withAssociatedComponent(this),
+            nullptr);
+    }
     if (displayedLimitDb_ != processor_.getMaxCorrectionDb())
     {
         displayedLimitDb_ = processor_.getMaxCorrectionDb();
