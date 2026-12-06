@@ -21,15 +21,24 @@ BandSlider::BandSlider(int bandIndex, float frequency) : bandIndex_(bandIndex)
 
     slider_.onValueChange = [this]()
     {
-        if (onGainChanged) onGainChanged(static_cast<float>(slider_.getValue()));
+        if (onGainChanged)
+        {
+            onGainChanged(static_cast<float>(slider_.getValue()));
+        }
     };
     slider_.onDragStart = [this]()
     {
-        if (onGestureStarted) onGestureStarted();
+        if (onGestureStarted)
+        {
+            onGestureStarted();
+        }
     };
     slider_.onDragEnd = [this]()
     {
-        if (onGestureEnded) onGestureEnded();
+        if (onGestureEnded)
+        {
+            onGestureEnded();
+        }
     };
 }
 

@@ -52,8 +52,14 @@ void CallbackList<void(Args...)>::notify(int excludedId, Args... args)
     std::vector<int> ids;
     ids.reserve(state->callbacks.size());
     for (const auto& [id, callback] : state->callbacks)
-        if (id != excludedId) ids.push_back(id);
+    {
+        if (id != excludedId)
+        {
+            ids.push_back(id);
+        }
+    }
     for (const int id : ids)
+    {
         if (const auto found = state->callbacks.find(id); found != state->callbacks.end())
         {
             // Keep the callable alive if it disconnects itself. A listener removed
@@ -61,6 +67,7 @@ void CallbackList<void(Args...)>::notify(int excludedId, Args... args)
             const auto callback = found->second;
             callback(args...);
         }
+    }
 }
 
 template <typename... Args>

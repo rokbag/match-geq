@@ -19,7 +19,10 @@ static constexpr int kGraphiteRowHeight = 27;
 
 static juce::String truncateName(const juce::String& name, int maxChars)
 {
-    if (name.length() <= maxChars) return name;
+    if (name.length() <= maxChars)
+    {
+        return name;
+    }
     return name.substring(0, maxChars - 1) + juce::String(juce::CharPointer_UTF8("\u2026"));
 }
 
@@ -78,8 +81,14 @@ MatchDrawer::MatchDrawer(
     matchModeCombo_.onChange = [this]()
     {
         const auto id = matchModeCombo_.getSelectedId();
-        if (id == kStereoPowerId) controller_.setMatchMode(eq_core::MatchMode::StereoPower);
-        if (id == kAverageLRId) controller_.setMatchMode(eq_core::MatchMode::AverageLR);
+        if (id == kStereoPowerId)
+        {
+            controller_.setMatchMode(eq_core::MatchMode::StereoPower);
+        }
+        if (id == kAverageLRId)
+        {
+            controller_.setMatchMode(eq_core::MatchMode::AverageLR);
+        }
     };
     addAndMakeVisible(matchModeCombo_);
 
@@ -101,16 +110,24 @@ MatchDrawer::MatchDrawer(
     addAndMakeVisible(irSizeLabel_);
 
     for (int i = 0; i < 5; ++i)
+    {
         irSizeCombo_.addItem(juce::String(kIrSizes[i]), i + 1);
+    }
     irSizeCombo_.setSelectedId(4, juce::dontSendNotification); // default 4096
     irSizeCombo_.onChange = [this]()
     {
         int id = irSizeCombo_.getSelectedId();
-        if (id >= 1 && id <= 5 && onIrSizeChanged) onIrSizeChanged(kIrSizes[id - 1]);
+        if (id >= 1 && id <= 5 && onIrSizeChanged)
+        {
+            onIrSizeChanged(kIrSizes[id - 1]);
+        }
     };
     addAndMakeVisible(irSizeCombo_);
 
-    if (graphite_) configureGraphite();
+    if (graphite_)
+    {
+        configureGraphite();
+    }
 
     // --- Restore state ---
     syncReferenceFiles();
@@ -233,11 +250,17 @@ void MatchDrawer::setPopup(Popup popup)
     popup_ = popup;
     referencesPopup_.setVisible(popup == Popup::References);
     settingsPopup_.setVisible(popup == Popup::Settings);
-    if (popup == Popup::None) return;
+    if (popup == Popup::None)
+    {
+        return;
+    }
 
     auto& surface = popup == Popup::References ? referencesPopup_ : settingsPopup_;
     surface.toFront(false);
-    if (isShowing()) grabKeyboardFocus();
+    if (isShowing())
+    {
+        grabKeyboardFocus();
+    }
 }
 
 void MatchDrawer::toggleSettings()
@@ -254,15 +277,24 @@ bool MatchDrawer::hitTest(int x, int y)
 
 void MatchDrawer::mouseDown(const juce::MouseEvent& event)
 {
-    if (popup_ == Popup::None || event.eventComponent->getComponentID() == "match-settings") return;
+    if (popup_ == Popup::None || event.eventComponent->getComponentID() == "match-settings")
+    {
+        return;
+    }
     const auto position = event.getEventRelativeTo(this).getPosition();
     const auto& surface = popup_ == Popup::References ? referencesPopup_ : settingsPopup_;
-    if (!surface.getBounds().contains(position) && !dropZoneBounds_.contains(position)) setPopup(Popup::None);
+    if (!surface.getBounds().contains(position) && !dropZoneBounds_.contains(position))
+    {
+        setPopup(Popup::None);
+    }
 }
 
 bool MatchDrawer::keyPressed(const juce::KeyPress& key)
 {
-    if (popup_ == Popup::None || key != juce::KeyPress::escapeKey) return false;
+    if (popup_ == Popup::None || key != juce::KeyPress::escapeKey)
+    {
+        return false;
+    }
     setPopup(Popup::None);
     return true;
 }
@@ -328,7 +360,9 @@ void MatchDrawer::paintGraphite(juce::Graphics& g)
     const auto separator = stripBounds_.reduced(0, 11).toFloat();
     g.setColour(kSecondary.withAlpha(0.46f));
     for (auto* button : {&learnButton_, &applyButton_})
+    {
         g.drawVerticalLine(button->getX() - 11, separator.getY(), separator.getBottom());
+    }
 
     const auto state = status_.getState();
     using State = eq_core::IMatchingStatus::State;
@@ -358,17 +392,26 @@ void MatchDrawer::updateRefTitle()
     refTitleLabel_.setTooltip("Up to five reference files. Each needs at least 65536 samples of non-silent audio.");
     int n = refFileNames_.size();
     if (n == 0)
+    {
         refTitleLabel_.setText("REFERENCE FILES", juce::dontSendNotification);
+    }
     else
+    {
         refTitleLabel_.setText("REFERENCE FILES (" + juce::String(n) + "/5)", juce::dontSendNotification);
+    }
 }
 
 void MatchDrawer::syncReferenceFiles()
 {
     juce::StringArray names;
     for (const auto& name : status_.getReferenceFileNames())
+    {
         names.add(juce::String(name));
-    if (names == refFileNames_) return;
+    }
+    if (names == refFileNames_)
+    {
+        return;
+    }
     refFileNames_ = std::move(names);
     updateRefTitle();
     rebuildRefFileRows();
@@ -414,7 +457,10 @@ void MatchDrawer::rebuildRefFileRows()
 
 void MatchDrawer::removeRefFile(int index)
 {
-    if (index < 0 || index >= refFileNames_.size()) return;
+    if (index < 0 || index >= refFileNames_.size())
+    {
+        return;
+    }
     controller_.removeReferenceFile(index);
     syncReferenceFiles();
     updateStatusLabel();
@@ -459,9 +505,13 @@ void MatchDrawer::updateStatusLabel()
                 break;
             case State::Captured:
                 if (controller_.needsStereoCapture())
+                {
                     message = "Mono capture. Learn again";
+                }
                 else
+                {
                     message = juce::String(duration, 1) + " s captured";
+                }
                 break;
             case State::Analyzing:
                 message = juce::String::fromUTF8("Analyzing\xe2\x80\xa6");
@@ -503,8 +553,10 @@ void MatchDrawer::updateStatusLabel()
                     "This session saved a mono spectrum. Capture the target again to use stereo matching.");
             }
             else
+            {
                 statusLabel_.setText(
                     juce::String(status_.getCapturedDurationSeconds(), 1) + "s captured", juce::dontSendNotification);
+            }
             break;
         case State::Analyzing:
             statusLabel_.setText("Analyzing...", juce::dontSendNotification);
@@ -523,7 +575,10 @@ void MatchDrawer::updateLearnButton()
     bool learning = status_.getState() == eq_core::IMatchingStatus::State::Learning;
     if (learning)
     {
-        if (!isTimerRunning()) startTimer(500);
+        if (!isTimerRunning())
+        {
+            startTimer(500);
+        }
     }
     else
     {
@@ -676,7 +731,10 @@ void MatchDrawer::resized()
     auto rowArea = b.reduced(4, 2);
     for (auto& row : refFileRows_)
     {
-        if (rowArea.getHeight() < kRowH) break;
+        if (rowArea.getHeight() < kRowH)
+        {
+            break;
+        }
         auto rowBounds = rowArea.removeFromTop(kRowH);
         rowArea.removeFromTop(kRowGap);
         row.removeBtn->setBounds(rowBounds.removeFromRight(kXBtnW));
@@ -687,7 +745,10 @@ void MatchDrawer::resized()
 
 void MatchDrawer::setInitialIrSize(int size, bool pending)
 {
-    if (!pending) activeIrSize_ = size;
+    if (!pending)
+    {
+        activeIrSize_ = size;
+    }
     irSizeState_.setText(
         pending ? juce::String(size) + juce::String::fromUTF8(" pending \xc2\xb7 ") + juce::String(activeIrSize_) +
                 " active"
@@ -695,7 +756,10 @@ void MatchDrawer::setInitialIrSize(int size, bool pending)
         juce::dontSendNotification);
     irSizeState_.setVisible(graphite_ && pending);
     irSizeLabel_.setText(pending ? "IR*:" : "IR:", juce::dontSendNotification);
-    if (graphite_) irSizeLabel_.setText("IR size", juce::dontSendNotification);
+    if (graphite_)
+    {
+        irSizeLabel_.setText("IR size", juce::dontSendNotification);
+    }
     irSizeCombo_.setTooltip(
         pending ? "IR change pending: stop playback or reprepare the plugin to apply the new latency."
                 : "IR partition size and latency in samples; not automatable during playback.");
@@ -716,7 +780,10 @@ bool MatchDrawer::isInterestedInFileDrag(const juce::StringArray& files)
     for (const auto& f : files)
     {
         auto ext = juce::File(f).getFileExtension().toLowerCase();
-        if (ext == ".wav" || ext == ".aiff" || ext == ".aif" || ext == ".flac") return true;
+        if (ext == ".wav" || ext == ".aiff" || ext == ".aif" || ext == ".flac")
+        {
+            return true;
+        }
     }
     return false;
 }
@@ -730,13 +797,18 @@ void MatchDrawer::fileDragMove(const juce::StringArray&, int x, int y)
 {
     const bool active = !graphite_ || dropZoneBounds_.contains(x, y) ||
         (popup_ == Popup::References && referencesPopup_.getBounds().contains(x, y));
-    if (isDragActive_ == active) return;
+    if (isDragActive_ == active)
+    {
+        return;
+    }
     isDragActive_ = active;
     if (graphite_)
+    {
         referencesButton_.setColour(
             juce::TextButton::buttonColourId,
             active ? colors::graphite::kMetalDark.interpolatedWith(colors::graphite::kAccent, 0.2f)
                    : colors::graphite::kMetalDark);
+    }
     setMouseCursor(active ? juce::MouseCursor::CopyingCursor : juce::MouseCursor::NormalCursor);
     repaint();
 }
@@ -744,7 +816,10 @@ void MatchDrawer::fileDragMove(const juce::StringArray&, int x, int y)
 void MatchDrawer::fileDragExit(const juce::StringArray&)
 {
     isDragActive_ = false;
-    if (graphite_) referencesButton_.removeColour(juce::TextButton::buttonColourId);
+    if (graphite_)
+    {
+        referencesButton_.removeColour(juce::TextButton::buttonColourId);
+    }
     setMouseCursor(juce::MouseCursor::NormalCursor);
     repaint();
 }
@@ -754,7 +829,9 @@ void MatchDrawer::filesDropped(const juce::StringArray& files, int x, int y)
     fileDragExit(files);
     if (graphite_ && !dropZoneBounds_.contains(x, y) &&
         !(popup_ == Popup::References && referencesPopup_.getBounds().contains(x, y)))
+    {
         return;
+    }
 
     bool rejected = false;
     for (const auto& f : files)

@@ -249,5 +249,7 @@ TEST(FreqEnvelopeTest, FullRangeKeepsAllBandsAtFullWeight)
     const auto env = computeFreqEnvelope(0.0f, static_cast<float>(kNumBands - 1));
 
     for (float value : env)
+    {
         EXPECT_FLOAT_EQ(value, 1.0f);
+    }
 }

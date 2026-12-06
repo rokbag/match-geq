@@ -25,7 +25,10 @@ float median(std::span<float> values)
 {
     const auto middle = values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2);
     std::nth_element(values.begin(), middle, values.end());
-    if (values.size() % 2 == 0) return 0.5f * (*std::max_element(values.begin(), middle) + *middle);
+    if (values.size() % 2 == 0)
+    {
+        return 0.5f * (*std::max_element(values.begin(), middle) + *middle);
+    }
     return *middle;
 }
 
@@ -38,15 +41,24 @@ float bandMedian(std::span<const float> difference, double binWidth)
     // Let each third-octave band contribute once, independent of how many FFT bins it contains.
     for (const float centre : eq_core::kIsoFrequencies)
     {
-        if (centre < kAnchorMinHz || centre > kAnchorMaxHz) continue;
+        if (centre < kAnchorMinHz || centre > kAnchorMaxHz)
+        {
+            continue;
+        }
         const auto start = static_cast<size_t>(std::min(bins, std::ceil(centre / ratio / binWidth)));
         const auto end = static_cast<size_t>(std::min(bins, std::floor(centre * ratio / binWidth) + 1.0));
-        if (start >= end) continue;
+        if (start >= end)
+        {
+            continue;
+        }
         const auto band = difference.subspan(start, end - start);
         const auto sum = std::accumulate(band.begin(), band.end(), 0.0);
         bandDifferences[count++] = static_cast<float>(sum / static_cast<double>(band.size()));
     }
-    if (count > 0) return median(std::span{bandDifferences}.first(count));
+    if (count > 0)
+    {
+        return median(std::span{bandDifferences}.first(count));
+    }
 
     auto binsForMedian = std::vector<float>(difference.begin(), difference.end());
     return median(binsForMedian);
@@ -101,7 +113,9 @@ BassProfile measureProfile(const Spectrum& spectrum, const std::array<double, 4>
 {
     BassProfile result{};
     for (size_t band = 0; band < result.size(); ++band)
+    {
         result[band] = powerDb(totalPower(spectrumRange(spectrum, edges[band], edges[band + 1]))) - anchorDb;
+    }
     return result;
 }
 
@@ -115,8 +129,14 @@ double percentile(std::span<double> values, double fraction)
 
 double interpolateLog(double hz, std::span<const double> frequencies, std::span<const double> values)
 {
-    if (hz <= frequencies.front()) return values.front();
-    if (hz >= frequencies.back()) return values.back();
+    if (hz <= frequencies.front())
+    {
+        return values.front();
+    }
+    if (hz >= frequencies.back())
+    {
+        return values.back();
+    }
     const auto upper = static_cast<size_t>(std::ranges::upper_bound(frequencies, hz) - frequencies.begin());
     const auto lower = upper - 1;
     return std::lerp(
@@ -139,7 +159,10 @@ void applyProfileBass(EqGains& gains, const BassProfile& controls, float limit)
     for (size_t band = 0; band < gains.size(); ++band)
     {
         const double hz = eq_core::kIsoFrequencies[band];
-        if (hz >= bassBlendEndHz) break;
+        if (hz >= bassBlendEndHz)
+        {
+            break;
+        }
         const double existingWeight =
             std::clamp(std::log(hz / lastBassControlHz) / std::log(bassBlendEndHz / lastBassControlHz), 0.0, 1.0);
         gains[band] = static_cast<float>(std::clamp(
@@ -178,7 +201,9 @@ BassProfile closestProfileChange(const BassProfile& target, std::span<const Bass
     constexpr double closestProfileStrength = .55;
     BassProfile change{};
     for (size_t band = 0; band < target.size(); ++band)
+    {
         change[band] = closestProfileStrength * (std::midpoint(first[band], second[band]) - target[band]);
+    }
     return change;
 }
 
@@ -196,8 +221,14 @@ BassProfile fitBassGains(const Spectrum& target, const BassProfile& desired)
     for (size_t i = 0; i < target.magnitudeDb.size(); ++i)
     {
         const double hz = i * binWidth;
-        if (hz < bassEdges.front()) continue;
-        if (hz >= bassEdges.back()) break;
+        if (hz < bassEdges.front())
+        {
+            continue;
+        }
+        if (hz >= bassEdges.back())
+        {
+            break;
+        }
         const auto band = static_cast<size_t>(std::ranges::upper_bound(bassEdges, hz) - bassEdges.begin() - 1);
         const double power = powerFromDb(target.magnitudeDb[i]);
         originalPower[band] += power;
@@ -216,8 +247,10 @@ BassProfile fitBassGains(const Spectrum& target, const BassProfile& desired)
         {
             double correctedPower = 0.0;
             for (const auto& bin : bands[band])
+            {
                 correctedPower +=
                     bin.power * powerFromDb(std::inner_product(gains.begin(), gains.end(), bin.weights.begin(), 0.0));
+            }
             const double delta = powerDb(correctedPower) - powerDb(originalPower[band]) - desired[band];
             error += delta * delta;
         }
@@ -226,6 +259,7 @@ BassProfile fitBassGains(const Spectrum& target, const BassProfile& desired)
     constexpr int fitPasses = 8;
     constexpr int searchSteps = 12;
     for (int pass = 0; pass < fitPasses; ++pass)
+    {
         for (auto& gain : gains)
         {
             double lower = -4.0;
@@ -237,12 +271,17 @@ BassProfile fitBassGains(const Spectrum& target, const BassProfile& desired)
                 const double leftCost = cost();
                 gain = std::lerp(lower, upper, 2.0 / 3.0);
                 if (leftCost <= cost())
+                {
                     upper = gain;
+                }
                 else
+                {
                     lower = left;
+                }
             }
             gain = std::midpoint(lower, upper);
         }
+    }
     return gains;
 }
 
@@ -256,16 +295,22 @@ std::array<float, 31> MatchingEngine::computeCorrection(
     if (reference.fftSize <= 0 || !std::isfinite(reference.sampleRate) || reference.sampleRate <= 0.0 ||
         reference.magnitudeDb.size() != static_cast<size_t>(reference.fftSize / 2 + 1) ||
         target.magnitudeDb.size() != reference.magnitudeDb.size())
+    {
         return {};
+    }
 
     // Step 1: Remove the overall level difference before smoothing, weighting, or clipping.
     std::vector<float> diff(reference.magnitudeDb.size());
     for (size_t i = 0; i < diff.size(); ++i)
+    {
         diff[i] = reference.magnitudeDb[i] - target.magnitudeDb[i];
+    }
     const float anchorDb = config.useSpectralRms ? spectralRmsDifference(reference.magnitudeDb, target.magnitudeDb)
                                                  : bandMedian(diff, reference.sampleRate / reference.fftSize);
     for (float& value : diff)
+    {
         value -= anchorDb;
+    }
 
     // Step 2: Bark-band smoothing
     BarkSmoother smoother(reference.fftSize, reference.sampleRate);
@@ -330,9 +375,15 @@ BassProfile measureBassProfile(const Spectrum& spectrum)
     int middleBands = 0;
     for (double hz : eq_core::kIsoFrequencies)
     {
-        if (hz < 315.0 || hz > 3150.0) continue;
+        if (hz < 315.0 || hz > 3150.0)
+        {
+            continue;
+        }
         const auto band = spectrumRange(spectrum, hz / thirdOctaveEdge, hz * thirdOctaveEdge);
-        if (band.empty()) continue;
+        if (band.empty())
+        {
+            continue;
+        }
         middleDb += powerDb(totalPower(band));
         ++middleBands;
     }
@@ -357,10 +408,14 @@ std::array<float, eq_core::kNumBands> computeReferenceCorrection(
         gains = engine.computeCorrection(reference.channels[0], target.channels[0], config);
         const auto right = engine.computeCorrection(reference.channels[1], target.channels[1], config);
         for (size_t band = 0; band < gains.size(); ++band)
+        {
             gains[band] = 0.5f * (gains[band] + right[band]);
+        }
     }
     else
+    {
         gains = engine.computeCorrection(reference.power, target.power, config);
+    }
 
     // Older projects may have only the averaged spectrum when the original files are unavailable.
     BassProfile desired;
@@ -371,7 +426,9 @@ std::array<float, eq_core::kNumBands> computeReferenceCorrection(
         desired = closestProfileChange(targetProfile, fallback);
     }
     else
+    {
         desired = closestProfileChange(targetProfile, referenceBassProfiles);
+    }
     applyProfileBass(gains, fitBassGains(target.power, desired), config.maxCorrectionDb);
     return gains;
 }

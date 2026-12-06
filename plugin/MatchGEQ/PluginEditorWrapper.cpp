@@ -53,12 +53,18 @@ void PluginEditorWrapper::refreshIrSize()
 {
     const auto requested = processor_.getIrSize();
     const auto active = processor_.getActiveIrSize();
-    if (requested == displayedIrSize_ && active == displayedActiveIrSize_) return;
+    if (requested == displayedIrSize_ && active == displayedActiveIrSize_)
+    {
+        return;
+    }
 
     displayedIrSize_ = requested;
     displayedActiveIrSize_ = active;
     editor_.setInitialIrSize(active);
-    if (requested != active) editor_.setInitialIrSize(requested, true);
+    if (requested != active)
+    {
+        editor_.setInitialIrSize(requested, true);
+    }
 }
 
 void PluginEditorWrapper::resized()

@@ -13,7 +13,10 @@ void Convolver::prepare(double sampleRate, int samplesPerBlock)
 
 void Convolver::process(juce::AudioBuffer<float>& buffer)
 {
-    if (!prepared_) return;
+    if (!prepared_)
+    {
+        return;
+    }
 
     juce::dsp::AudioBlock<float> block(buffer);
     juce::dsp::ProcessContextReplacing<float> context(block);
@@ -22,7 +25,10 @@ void Convolver::process(juce::AudioBuffer<float>& buffer)
 
 void Convolver::loadIr(std::vector<float>&& newIr)
 {
-    if (!prepared_) return;
+    if (!prepared_)
+    {
+        return;
+    }
 
     juce::AudioBuffer<float> irBuffer(1, static_cast<int>(newIr.size()));
     irBuffer.copyFrom(0, 0, newIr.data(), static_cast<int>(newIr.size()));

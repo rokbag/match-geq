@@ -30,8 +30,14 @@ EqPanel::EqPanel(eq_core::IEqModel& model) : model_(model)
             juce::MessageManager::callAsync(
                 [safeThis, bandIndex, gainDb]()
                 {
-                    if (safeThis == nullptr) return;
-                    if (std::abs(gainDb) > safeThis->currentMaxDb_) safeThis->setRange(12.0f);
+                    if (safeThis == nullptr)
+                    {
+                        return;
+                    }
+                    if (std::abs(gainDb) > safeThis->currentMaxDb_)
+                    {
+                        safeThis->setRange(12.0f);
+                    }
                     safeThis->sliders_[bandIndex]->setGain(gainDb);
                 });
         });
@@ -42,11 +48,21 @@ EqPanel::EqPanel(eq_core::IEqModel& model) : model_(model)
             juce::MessageManager::callAsync(
                 [safeThis, g = std::vector<float>(gains.begin(), gains.end())]()
                 {
-                    if (safeThis == nullptr) return;
+                    if (safeThis == nullptr)
+                    {
+                        return;
+                    }
                     for (float gain : g)
-                        if (std::abs(gain) > safeThis->currentMaxDb_) safeThis->setRange(12.0f);
+                    {
+                        if (std::abs(gain) > safeThis->currentMaxDb_)
+                        {
+                            safeThis->setRange(12.0f);
+                        }
+                    }
                     for (int i = 0; i < eq_core::kNumBands; ++i)
+                    {
                         safeThis->sliders_[i]->setGain(g[i]);
+                    }
                 });
         });
 }
@@ -54,7 +70,12 @@ EqPanel::EqPanel(eq_core::IEqModel& model) : model_(model)
 void EqPanel::setRange(float maxDb)
 {
     for (int band = 0; band < eq_core::kNumBands; ++band)
-        if (std::abs(model_.getBandGain(band)) > maxDb) maxDb = 12.0f;
+    {
+        if (std::abs(model_.getBandGain(band)) > maxDb)
+        {
+            maxDb = 12.0f;
+        }
+    }
     currentMaxDb_ = maxDb;
     for (int i = 0; i < eq_core::kNumBands; ++i)
     {
@@ -81,7 +102,10 @@ void EqPanel::resized()
 
 void EqPanel::paint(juce::Graphics& g)
 {
-    if (sliderArea_.isEmpty() || sliders_[0] == nullptr) return;
+    if (sliderArea_.isEmpty() || sliders_[0] == nullptr)
+    {
+        return;
+    }
 
     float step = (currentMaxDb_ >= 10.0f) ? 3.0f : 2.0f;
 

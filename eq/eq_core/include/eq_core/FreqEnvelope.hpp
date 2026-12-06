@@ -25,11 +25,17 @@ inline std::array<float, kNumBands> computeFreqEnvelope(float lowBand, float hig
         float bf = static_cast<float>(b);
         float v;
         if (bf < low)
+        {
             v = 1.0f - (low - bf) / kFreqEnvelopeFadeBands;
+        }
         else if (bf > high)
+        {
             v = 1.0f - (bf - high) / kFreqEnvelopeFadeBands;
+        }
         else
+        {
             v = 1.0f;
+        }
         env[b] = std::clamp(v, 0.0f, 1.0f);
     }
     return env;

@@ -12,7 +12,9 @@ void AudioCapture::prepare(double sampleRate, int maxDurationSeconds)
     sampleRate_.store(sampleRate, std::memory_order_release);
     maxSamples_ = static_cast<int>(sampleRate * maxDurationSeconds);
     for (auto& channel : channels_)
+    {
         channel.resize(static_cast<size_t>(maxSamples_), 0.0f);
+    }
     writePosition_.store(0);
 }
 
@@ -48,12 +50,18 @@ void AudioCapture::writeSamples(const float* data, int numSamples)
 
 void AudioCapture::writeSamples(const float* left, const float* right, int numSamples)
 {
-    if (left == nullptr || right == nullptr || numSamples <= 0 || !capturing_.load(std::memory_order_acquire)) return;
+    if (left == nullptr || right == nullptr || numSamples <= 0 || !capturing_.load(std::memory_order_acquire))
+    {
+        return;
+    }
 
     activeWriters_.fetch_add(1, std::memory_order_seq_cst);
     const auto finishWrite = [this]()
     {
-        if (activeWriters_.fetch_sub(1, std::memory_order_release) == 1) activeWriters_.notify_all();
+        if (activeWriters_.fetch_sub(1, std::memory_order_release) == 1)
+        {
+            activeWriters_.notify_all();
+        }
     };
 
     if (!capturing_.load(std::memory_order_seq_cst))
@@ -91,7 +99,10 @@ std::array<std::span<const float>, 2> AudioCapture::getCapturedStereo() const
 float AudioCapture::getCapturedDurationSeconds() const
 {
     const auto sampleRate = sampleRate_.load(std::memory_order_acquire);
-    if (sampleRate <= 0.0) return 0.0f;
+    if (sampleRate <= 0.0)
+    {
+        return 0.0f;
+    }
     return static_cast<float>(writePosition_.load()) / static_cast<float>(sampleRate);
 }
 

@@ -42,8 +42,12 @@ juce::AudioBuffer<float> makePeriodicNoise()
     std::mt19937 generator(12345);
     std::uniform_real_distribution<float> amplitude(-0.15f, 0.15f);
     for (int channel = 0; channel < noise.getNumChannels(); ++channel)
+    {
         for (int sample = 0; sample < noise.getNumSamples(); ++sample)
+        {
             noise.setSample(channel, sample, amplitude(generator));
+        }
+    }
     return noise;
 }
 
@@ -62,16 +66,24 @@ juce::AudioBuffer<float> renderNoise(PluginProcessor& processor, const juce::Aud
     for (int position = 0; position < renderEnd; position += kOfflineBlockSize)
     {
         for (int channel = 0; channel < block.getNumChannels(); ++channel)
+        {
             for (int sample = 0; sample < block.getNumSamples(); ++sample)
+            {
                 block.setSample(channel, sample, input.getSample(channel, (position + sample) % input.getNumSamples()));
+            }
+        }
 
         processor.processBlock(block, midi);
 
         const int start = std::max(position, captureStart);
         const int end = std::min(position + block.getNumSamples(), renderEnd);
         if (start < end)
+        {
             for (int channel = 0; channel < block.getNumChannels(); ++channel)
+            {
                 output.copyFrom(channel, start - captureStart, block, channel, start - position, end - start);
+            }
+        }
     }
     return output;
 }
@@ -102,7 +114,10 @@ bool writeTestWav(const juce::File& destination, const juce::AudioBuffer<float>&
 {
     juce::TemporaryFile temporary(destination);
     std::unique_ptr<juce::OutputStream> stream = temporary.getFile().createOutputStream();
-    if (!stream) return false;
+    if (!stream)
+    {
+        return false;
+    }
 
     juce::WavAudioFormat format;
     auto writer = format.createWriterFor(
@@ -111,7 +126,10 @@ bool writeTestWav(const juce::File& destination, const juce::AudioBuffer<float>&
             .withSampleRate(kSampleRate)
             .withNumChannels(audio.getNumChannels())
             .withBitsPerSample(24));
-    if (!writer || !writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples())) return false;
+    if (!writer || !writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples()))
+    {
+        return false;
+    }
 
     writer.reset();
     return temporary.overwriteTargetFileWithTemporary();
@@ -120,7 +138,10 @@ bool writeTestWav(const juce::File& destination, const juce::AudioBuffer<float>&
 void exportTestWav(const char* filename, const juce::AudioBuffer<float>& audio)
 {
     const auto wavPath = juce::SystemStats::getEnvironmentVariable("MATCHGEQ_OFFLINE_WAV_DIR", {});
-    if (wavPath.isEmpty()) return;
+    if (wavPath.isEmpty())
+    {
+        return;
+    }
 
     const auto directory = juce::File::getCurrentWorkingDirectory().getChildFile(wavPath);
     const auto created = directory.createDirectory();
@@ -195,7 +216,9 @@ juce::AudioBuffer<float> renderLiveTone(
 
     int totalBlocks = kLiveWarmupBlocks;
     for (const auto& edit : edits)
+    {
         totalBlocks += edit.blocks;
+    }
     juce::AudioBuffer<float> output(2, totalBlocks * kLiveBlockSize);
     juce::AudioBuffer<float> block(2, kLiveBlockSize);
     juce::MidiBuffer midi;
@@ -223,7 +246,9 @@ juce::AudioBuffer<float> renderLiveTone(
                     }
                     processor.processBlock(block, midi);
                     for (int channel = 0; channel < output.getNumChannels(); ++channel)
+                    {
                         output.copyFrom(channel, position, block, channel, 0, kLiveBlockSize);
+                    }
                     position += kLiveBlockSize;
                 }
                 std::this_thread::sleep_until(
@@ -270,7 +295,10 @@ void expectLiveToneGains(const juce::AudioBuffer<float>& output, double initialG
     for (const auto& edit : edits)
     {
         endBlock += edit.blocks;
-        if (edit.settledGainDb) expectGain(endBlock, *edit.settledGainDb);
+        if (edit.settledGainDb)
+        {
+            expectGain(endBlock, *edit.settledGainDb);
+        }
     }
 }
 
@@ -303,9 +331,17 @@ void expectLiveToneWithoutClicks(const juce::AudioBuffer<float>& output)
 template <class Component>
 Component* findComponent(juce::Component& parent)
 {
-    if (auto* match = dynamic_cast<Component*>(&parent)) return match;
+    if (auto* match = dynamic_cast<Component*>(&parent))
+    {
+        return match;
+    }
     for (auto* child : parent.getChildren())
-        if (auto* match = findComponent<Component>(*child)) return match;
+    {
+        if (auto* match = findComponent<Component>(*child))
+        {
+            return match;
+        }
+    }
     return nullptr;
 }
 
@@ -329,9 +365,13 @@ ImpulseResult processImpulseAndFindPeak(PluginProcessor& processor, bool bypasse
             buffer.setSample(1, 0, 1.0f);
         }
         if (useHostBypass)
+        {
             processor.processBlockBypassed(buffer, midi);
+        }
         else
+        {
             processor.processBlock(buffer, midi);
+        }
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -360,7 +400,9 @@ protected:
     {
         juce::AudioBuffer<float> buffer(numChannels, numSamples);
         for (int channel = 0; channel < numChannels; ++channel)
+        {
             std::fill_n(buffer.getWritePointer(channel), numSamples, channel == 0 ? 0.25f : 0.75f);
+        }
         juce::MidiBuffer midi;
         processor->processBlock(buffer, midi);
     }
@@ -370,7 +412,10 @@ protected:
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (processor->getMatchingStatus().getState() == eq_core::IMatchingStatus::State::Analyzing)
         {
-            if (std::chrono::steady_clock::now() >= deadline) return false;
+            if (std::chrono::steady_clock::now() >= deadline)
+            {
+                return false;
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         return true;
@@ -379,8 +424,12 @@ protected:
     juce::RangedAudioParameter& parameter(const juce::String& id)
     {
         for (auto* raw : processor->getParameters())
+        {
             if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(raw); ranged && ranged->paramID == id)
+            {
                 return *ranged;
+            }
+        }
         throw std::runtime_error("Missing parameter " + id.toStdString());
     }
 
@@ -418,7 +467,9 @@ protected:
         double energy = 0.0;
         const size_t start = samples.size() / 2;
         for (size_t sample = start; sample < samples.size(); ++sample)
+        {
             energy += static_cast<double>(samples[sample]) * samples[sample];
+        }
         return std::sqrt(energy / static_cast<double>(samples.size() - start));
     }
 
@@ -432,7 +483,9 @@ protected:
                 ? 0.0f
                 : 0.5f * std::sin(2.0f * std::numbers::pi_v<float> * 1000.0f * i / static_cast<float>(kSampleRate));
             for (int channel = 0; channel < 2; ++channel)
+            {
                 buffer.setSample(channel, i, value);
+            }
         }
         juce::MidiBuffer midi;
         processor->processBlock(buffer, midi);
@@ -450,20 +503,26 @@ protected:
         ASSERT_NE(writer, nullptr);
         juce::AudioBuffer<float> audio(1, length);
         for (int i = 0; i < length; ++i)
+        {
             audio.setSample(
                 0,
                 i,
                 silent ? 0.0f
                        : 0.5f *
                         std::sin(2.0f * std::numbers::pi_v<float> * 4000.0f * i / static_cast<float>(kSampleRate)));
+        }
         EXPECT_TRUE(writer->writeFromAudioSampleBuffer(audio, 0, length));
     }
 
     juce::TextButton* findButton(juce::Component& component, const juce::String& text)
     {
         for (auto* child : component.getChildren())
+        {
             if (auto* button = dynamic_cast<juce::TextButton*>(child); button && button->getButtonText() == text)
+            {
                 return button;
+            }
+        }
         return nullptr;
     }
 
@@ -471,9 +530,13 @@ protected:
     {
         int rows = 0;
         for (auto* child : component.getChildren())
+        {
             if (auto* button = dynamic_cast<juce::TextButton*>(child);
                 button && button->getTooltip() == "Remove this file")
+            {
                 ++rows;
+            }
+        }
         return rows;
     }
 
@@ -510,7 +573,9 @@ TEST_F(PluginProcessorTest, ClearRemovesSuggestionButPreservesAppliedGains)
     processor->applyCorrection();
     std::array<float, 31> appliedGains;
     for (int band = 0; band < 31; ++band)
+    {
         appliedGains[band] = processor->getEqModel().getBandGain(band);
+    }
 
     processor->clearCapture();
     EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), (std::array<float, 31>{}));
@@ -520,7 +585,9 @@ TEST_F(PluginProcessorTest, ClearRemovesSuggestionButPreservesAppliedGains)
     EXPECT_NE(processor->getMatchingStatus().getState(), eq_core::IMatchingStatus::State::Ready);
     processor->applyCorrection();
     for (int band = 0; band < 31; ++band)
+    {
         EXPECT_FLOAT_EQ(processor->getEqModel().getBandGain(band), appliedGains[band]);
+    }
 }
 
 TEST_F(PluginProcessorTest, ReferenceChangesAndRelearnInvalidateSuggestion)
@@ -535,18 +602,36 @@ TEST_F(PluginProcessorTest, ReferenceChangesAndRelearnInvalidateSuggestion)
     {
         ASSERT_EQ(processor->getMatchingStatus().getState(), eq_core::IMatchingStatus::State::Ready);
         processor->getEqModel().setBandGain(17, 3.0f);
-        if (operation == 0) processor->addReferenceFile(path);
-        if (operation == 1) processor->removeReferenceFile(0);
-        if (operation == 2) processor->clearReferenceFiles();
-        if (operation == 3) processor->toggleLearn();
+        if (operation == 0)
+        {
+            processor->addReferenceFile(path);
+        }
+        if (operation == 1)
+        {
+            processor->removeReferenceFile(0);
+        }
+        if (operation == 2)
+        {
+            processor->clearReferenceFiles();
+        }
+        if (operation == 3)
+        {
+            processor->toggleLearn();
+        }
 
         EXPECT_NE(processor->getMatchingStatus().getState(), eq_core::IMatchingStatus::State::Ready);
         EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), (std::array<float, 31>{}));
-        if (operation < 3) EXPECT_FALSE(processor->getMatchingStatus().hasRefSpectrum());
+        if (operation < 3)
+        {
+            EXPECT_FALSE(processor->getMatchingStatus().hasRefSpectrum());
+        }
         processor->applyCorrection();
         EXPECT_FLOAT_EQ(processor->getEqModel().getBandGain(17), 3.0f);
 
-        if (operation == 2) processor->addReferenceFile(path);
+        if (operation == 2)
+        {
+            processor->addReferenceFile(path);
+        }
         if (operation < 3)
         {
             processor->analyzeReferences();
@@ -640,9 +725,15 @@ TEST_F(PluginProcessorTest, StateRestoresIrAndLatencyBeforeOrAfterPrepare)
         for (const bool prepareFirst : {false, true})
         {
             PluginProcessor restored;
-            if (prepareFirst) restored.prepareToPlay(kSampleRate, 64);
+            if (prepareFirst)
+            {
+                restored.prepareToPlay(kSampleRate, 64);
+            }
             restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
-            if (!prepareFirst) restored.prepareToPlay(kSampleRate, 64);
+            if (!prepareFirst)
+            {
+                restored.prepareToPlay(kSampleRate, 64);
+            }
 
             EXPECT_EQ(restored.getIrSize(), irSize);
             EXPECT_EQ(restored.getLatencySamples(), irSize);
@@ -675,7 +766,9 @@ TEST_F(PluginProcessorTest, EditorReflectsHostAutomationWhileOpenAndAfterReopen)
     // JUCE posts editor timers and async updates to the main Core Foundation run loop.
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (std::abs(band->getGain() + 9.0f) > 1.0e-5f && std::chrono::steady_clock::now() < deadline)
+    {
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, true);
+    }
 #else
     auto* messages = juce::MessageManager::getInstance();
     juce::Timer::callAfterDelay(350, [messages] { messages->stopDispatchLoop(); });
@@ -713,8 +806,14 @@ TEST_F(PluginProcessorTest, HostParameterContractHasStableIdsRangesAndDefaults)
             hostParameter.convertFrom0to1(hostParameter.getDefaultValue()),
             index == 32 ? 1.0f : (index == 34 ? 30.0f : 0.0f),
             1.0e-5f);
-        if (index < 32) EXPECT_EQ(hostParameter.getLabel(), "dB");
-        if (index > 0 && index < 32) EXPECT_TRUE(hostParameter.getName(100).contains("Hz"));
+        if (index < 32)
+        {
+            EXPECT_EQ(hostParameter.getLabel(), "dB");
+        }
+        if (index > 0 && index < 32)
+        {
+            EXPECT_TRUE(hostParameter.getName(100).contains("Hz"));
+        }
     }
     EXPECT_EQ(parameter("strength").getLabel(), "%");
     EXPECT_EQ(parameter("freqLowBand").getLabel(), "Hz");
@@ -859,11 +958,15 @@ TEST_F(PluginProcessorTest, OutputGainAutomationIsSmoothed)
     juce::MidiBuffer midi;
     juce::AudioBuffer<float> audio(2, 8192);
     for (int channel = 0; channel < 2; ++channel)
+    {
         std::fill_n(audio.getWritePointer(channel), 8192, 1.0f);
+    }
     processor->processBlock(audio, midi);
     automate("outputGain", 12.0f);
     for (int channel = 0; channel < 2; ++channel)
+    {
         std::fill_n(audio.getWritePointer(channel), 8192, 1.0f);
+    }
     processor->processBlock(audio, midi);
     float previous = 1.0f;
     float maxDelta = 0.0f;
@@ -880,7 +983,9 @@ TEST_F(PluginProcessorTest, StateRoundTripPreservesEveryParameterAndAudio)
 {
     processor->setNonRealtime(true);
     for (int band = 0; band < 31; ++band)
+    {
         automate("band" + juce::String(band), static_cast<float>(band % 13 - 6));
+    }
     automate("strength", 0.73f);
     automate("freqLowBand", 2.5f);
     automate("freqHighBand", 28.25f);
@@ -897,12 +1002,16 @@ TEST_F(PluginProcessorTest, StateRoundTripPreservesEveryParameterAndAudio)
         restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
         EXPECT_EQ(restored.getLatencySamples(), size);
         for (int index = 0; index < 36; ++index)
+        {
             EXPECT_FLOAT_EQ(restored.getParameters()[index]->getValue(), processor->getParameters()[index]->getValue());
+        }
         const auto before = renderTone(*processor, 65536);
         const auto after = renderTone(restored, 65536);
         float maxError = 0.0f;
         for (size_t sample = 0; sample < before.size(); ++sample)
+        {
             maxError = std::max(maxError, std::abs(before[sample] - after[sample]));
+        }
         EXPECT_LE(maxError, 1.0e-5f) << "IR " << size;
     }
 }
@@ -943,7 +1052,9 @@ TEST_F(PluginProcessorTest, SavedMatchingCanBeReusedWhenReferenceFilesAreMissing
         {
             const double frequency = file == &secondReference ? 85.0 : 175.0;
             for (int i = 0; i < audio.getNumSamples(); ++i)
+            {
                 audio.setSample(0, i, 0.3f * std::sin(2.0 * std::numbers::pi * frequency * i / kSampleRate));
+            }
             ASSERT_TRUE(writeTestWav(file->getFile(), audio));
             processor->addReferenceFile(file->getFile().getFullPathName().toStdString());
         }
@@ -966,7 +1077,9 @@ TEST_F(PluginProcessorTest, SavedMatchingCanBeReusedWhenReferenceFilesAreMissing
     EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), correction);
     processor->applyCorrection();
     for (int band = 0; band < 31; ++band)
+    {
         EXPECT_NEAR(processor->getEqModel().getBandGain(band), correction[band], 0.051f);
+    }
 }
 
 TEST_F(PluginProcessorTest, StereoMatchModesKeepSignalWhenChannelsHaveOppositePolarity)
@@ -997,9 +1110,13 @@ TEST_F(PluginProcessorTest, StereoMatchModesKeepSignalWhenChannelsHaveOppositePo
         ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
         const auto power = processor->getMatchingStatus().getLastCorrection();
         if (polarity > 0)
+        {
             inPhaseCorrection = power;
+        }
         else
+        {
             EXPECT_EQ(power, inPhaseCorrection);
+        }
 
         processor->setMatchMode(Mode::AverageLR);
         ASSERT_TRUE(waitForAnalysis());
@@ -1264,9 +1381,15 @@ TEST_F(PluginProcessorTest, LivePlaybackSliderDragDoesNotClick)
         edits,
         [&](double value)
         {
-            if (editIndex == 0) slider->onDragStart();
+            if (editIndex == 0)
+            {
+                slider->onDragStart();
+            }
             slider->setValue(value, juce::sendNotificationSync);
-            if (++editIndex == edits.size()) slider->onDragEnd();
+            if (++editIndex == edits.size())
+            {
+                slider->onDragEnd();
+            }
         });
 
     exportTestWav("live-slider-drag.wav", output);
@@ -1334,7 +1457,9 @@ TEST_F(PluginProcessorTest, IrChangeWaitsForStoppedTransportOrPrepare)
     processCaptureBlock(2, 64);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (processor->getActiveIrSize() != 512 && std::chrono::steady_clock::now() < deadline)
+    {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
     EXPECT_EQ(processor->getActiveIrSize(), 512);
     EXPECT_EQ(processor->getLatencySamples(), 512);
     processor->setPlayHead(nullptr);
@@ -1381,16 +1506,46 @@ TEST_F(PluginProcessorTest, InvalidSchemaIrAndSpectrumMetadataAreRejected)
         juce::XmlElement invalid(*original);
         auto* captureSpectrum = invalid.getChildByName("Workflow")->getChildByName("CaptureSpectrum");
         ASSERT_NE(captureSpectrum, nullptr);
-        if (corruption == 0) invalid.setAttribute("schemaVersion", 3);
-        if (corruption == 1) invalid.setAttribute("irSize", 513);
-        if (corruption == 2) invalid.setAttribute("band17", "inf");
-        if (corruption == 3) captureSpectrum->setAttribute("bins", "bad data");
-        if (corruption == 4) captureSpectrum->setAttribute("fftSize", 4096);
-        if (corruption == 5) captureSpectrum->setAttribute("sampleRate", 96000);
-        if (corruption == 6) invalid.removeAttribute("strength");
-        if (corruption == 7) invalid.setAttribute("matchMode", "unknown");
-        if (corruption == 8) captureSpectrum->removeAttribute("rightBins");
-        if (corruption == 9) invalid.setAttribute("normalization", "unknown");
+        if (corruption == 0)
+        {
+            invalid.setAttribute("schemaVersion", 3);
+        }
+        if (corruption == 1)
+        {
+            invalid.setAttribute("irSize", 513);
+        }
+        if (corruption == 2)
+        {
+            invalid.setAttribute("band17", "inf");
+        }
+        if (corruption == 3)
+        {
+            captureSpectrum->setAttribute("bins", "bad data");
+        }
+        if (corruption == 4)
+        {
+            captureSpectrum->setAttribute("fftSize", 4096);
+        }
+        if (corruption == 5)
+        {
+            captureSpectrum->setAttribute("sampleRate", 96000);
+        }
+        if (corruption == 6)
+        {
+            invalid.removeAttribute("strength");
+        }
+        if (corruption == 7)
+        {
+            invalid.setAttribute("matchMode", "unknown");
+        }
+        if (corruption == 8)
+        {
+            captureSpectrum->removeAttribute("rightBins");
+        }
+        if (corruption == 9)
+        {
+            invalid.setAttribute("normalization", "unknown");
+        }
         juce::MemoryBlock binary;
         juce::AudioProcessor::copyXmlToBinary(invalid, binary);
         processor->setStateInformation(binary.getData(), static_cast<int>(binary.getSize()));
@@ -1451,7 +1606,9 @@ TEST_F(PluginProcessorTest, AnalyzeIncludesRecoveredReferenceAfterStateRestore)
     processor->setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
     juce::AudioBuffer<float> repairedAudio(1, 65536);
     for (int i = 0; i < repairedAudio.getNumSamples(); ++i)
+    {
         repairedAudio.setSample(0, i, 0.5f * std::sin(2.0 * std::numbers::pi * 750.0 * i / kSampleRate));
+    }
     ASSERT_TRUE(writeTestWav(missing.getFile(), repairedAudio));
 
     processor->analyzeReferences();
@@ -1490,8 +1647,10 @@ TEST_F(PluginProcessorTest, DrawerUsesAcceptedReferenceListAfterDropRemoveAndReo
         std::make_unique<gui::MatchDrawer>(processor->getEqModel(), processor->getMatchingStatus(), *processor);
     juce::StringArray files;
     for (int i = 0; i < 7; ++i)
+    {
         files.add(
             juce::File::getCurrentWorkingDirectory().getChildFile("ref" + juce::String(i) + ".wav").getFullPathName());
+    }
     drawer->filesDropped(files, 0, 0);
     EXPECT_EQ(processor->getMatchingStatus().getReferenceFileCount(), 5);
     EXPECT_EQ(countReferenceRows(*drawer), 5);
@@ -1509,7 +1668,10 @@ TEST_F(PluginProcessorTest, DrawerUsesAcceptedReferenceListAfterDropRemoveAndReo
             EXPECT_EQ(countReferenceRows(*drawer), 5);
             auto* apply = findButton(*drawer, "Apply Match");
             EXPECT_NE(apply, nullptr);
-            if (apply) EXPECT_FALSE(apply->isEnabled());
+            if (apply)
+            {
+                EXPECT_FALSE(apply->isEnabled());
+            }
             processor->clearReferenceFiles();
             juce::MessageManager::callAsync(
                 [&]()
@@ -1668,8 +1830,14 @@ TEST_F(PluginProcessorTest, EqBypassKeepsWetProcessingCurrent)
 
     for (int position = 0; position < totalSamples; position += hostBlockSize)
     {
-        if (position == bypassStart) toggledProcessor.getEqModel().setBypassed(true);
-        if (position == bypassEnd) toggledProcessor.getEqModel().setBypassed(false);
+        if (position == bypassStart)
+        {
+            toggledProcessor.getEqModel().setBypassed(true);
+        }
+        if (position == bypassEnd)
+        {
+            toggledProcessor.getEqModel().setBypassed(false);
+        }
 
         juce::AudioBuffer<float> activeBuffer(2, hostBlockSize);
         juce::AudioBuffer<float> toggledBuffer(2, hostBlockSize);
@@ -1691,7 +1859,9 @@ TEST_F(PluginProcessorTest, EqBypassKeepsWetProcessingCurrent)
         {
             const float sample = toggledBuffer.getSample(0, i);
             if (position + i > fft_eq::FftEq::kDefaultBlockSize)
+            {
                 maxDelta = std::max(maxDelta, std::abs(sample - previousSample));
+            }
             previousSample = sample;
         }
         if (position >= bypassEnd + bypassTransitionSamples)
@@ -1788,6 +1958,7 @@ TEST_F(PluginProcessorTest, RealtimeTimingWithAutomationAndMultipleInstances)
     constexpr int measuredBlocks = 128;
     TestPlayHead playHead;
     for (const int ir : {512, 4096, 8192})
+    {
         for (const int instanceCount : {1, 4})
         {
             std::vector<std::unique_ptr<PluginProcessor>> instances;
@@ -1815,10 +1986,17 @@ TEST_F(PluginProcessorTest, RealtimeTimingWithAutomationAndMultipleInstances)
                         ASSERT_NE(gain, nullptr);
                         gain->setValueNotifyingHost(gain->convertTo0to1(block % 32 ? 6.0f : -6.0f));
                     }
-                    if (block == measuredBlocks / 2) instance->setIrSize(ir == 512 ? 8192 : 512);
+                    if (block == measuredBlocks / 2)
+                    {
+                        instance->setIrSize(ir == 512 ? 8192 : 512);
+                    }
                     for (int channel = 0; channel < 2; ++channel)
+                    {
                         for (int sample = 0; sample < blockSize; ++sample)
+                        {
                             audio.setSample(channel, sample, sample % 2 ? 0.1f : -0.1f);
+                        }
+                    }
                     const auto start = std::chrono::steady_clock::now();
                     instance->processBlock(audio, midi);
                     callbackTotal +=
@@ -1828,7 +2006,9 @@ TEST_F(PluginProcessorTest, RealtimeTimingWithAutomationAndMultipleInstances)
                 microseconds.push_back(callbackTotal);
             }
             for (const auto& instance : instances)
+            {
                 EXPECT_EQ(instance->getActiveIrSize(), ir);
+            }
             std::sort(microseconds.begin(), microseconds.end());
             // Informational measurement, not a portable realtime performance guarantee.
             std::cout << "Callback timing: IR=" << ir << " instances=" << instanceCount
@@ -1836,11 +2016,13 @@ TEST_F(PluginProcessorTest, RealtimeTimingWithAutomationAndMultipleInstances)
                       << " p99_us=" << microseconds[measuredBlocks * 99 / 100] << " max_us=" << microseconds.back()
                       << " deadline_us=" << blockSize * 1.0e6 / rate << '\n';
         }
+    }
 }
 
 TEST_F(PluginProcessorTest, TailContractTracksPreparedRateAndActiveIr)
 {
     for (const double rate : {44100.0, 48000.0, 96000.0})
+    {
         for (const int ir : {512, 1024, 2048, 4096, 8192})
         {
             processor->releaseResources();
@@ -1850,6 +2032,7 @@ TEST_F(PluginProcessorTest, TailContractTracksPreparedRateAndActiveIr)
             processor->getEqModel().setBypassed(true);
             EXPECT_DOUBLE_EQ(processor->getTailLengthSeconds(), (65535.0 + ir) / rate);
         }
+    }
 }
 
 TEST_F(PluginProcessorTest, MatchingAudioIgnoresLevelAndOpposesKnownSpectralTilt)
@@ -1859,7 +2042,9 @@ TEST_F(PluginProcessorTest, MatchingAudioIgnoresLevelAndOpposesKnownSpectralTilt
     std::uniform_real_distribution<float> noise(-0.25f, 0.25f);
     std::vector<float> referenceSamples(sampleCount);
     for (auto& sample : referenceSamples)
+    {
         sample = noise(generator);
+    }
 
     for (const int scenario : {0, 1, 2})
     {
@@ -1902,7 +2087,9 @@ TEST_F(PluginProcessorTest, MatchingAudioIgnoresLevelAndOpposesKnownSpectralTilt
         if (scenario < 2)
         {
             for (int band = 0; band < eq_core::kNumBands; ++band)
+            {
                 EXPECT_NEAR(correction[band], 0.0f, 0.01f) << "band " << band;
+            }
         }
         else
         {
@@ -1926,7 +2113,9 @@ TEST_F(PluginProcessorTest, LayoutAndRateReconfigurationPreservesDelayedChannels
     constexpr std::array<int, 8> blockSizes{0, 1, 17, 257, 8193, 31, 0, 4096};
     juce::MidiBuffer midi;
     for (const double rate : {44100.0, 48000.0, 96000.0})
+    {
         for (const int ir : {512, 1024, 2048, 4096, 8192})
+        {
             for (const int channels : {1, 2})
             {
                 SCOPED_TRACE(::testing::Message() << rate << " Hz, IR " << ir << ", channels " << channels);
@@ -1955,19 +2144,29 @@ TEST_F(PluginProcessorTest, LayoutAndRateReconfigurationPreservesDelayedChannels
                 {
                     juce::AudioBuffer<float> audio(channels, count);
                     for (int channel = 0; channel < channels; ++channel)
+                    {
                         for (int sample = 0; sample < count; ++sample)
+                        {
                             audio.setSample(channel, sample, input(channel, position + sample));
+                        }
+                    }
                     processor->processBlock(audio, midi);
                     for (int channel = 0; channel < channels; ++channel)
+                    {
                         for (int sample = 0; sample < count; ++sample)
+                        {
                             maxError = std::max(
                                 maxError,
                                 static_cast<double>(std::abs(
                                     audio.getSample(channel, sample) - input(channel, position + sample - ir))));
+                        }
+                    }
                     position += count;
                 }
                 EXPECT_LT(maxError, 1.0e-5);
             }
+        }
+    }
 }
 
 TEST_F(PluginProcessorTest, ReportedTailCoversImpulseAfterLatency)
@@ -1984,11 +2183,18 @@ TEST_F(PluginProcessorTest, ReportedTailCoversImpulseAfterLatency)
     {
         juce::AudioBuffer<float> audio(2, 256);
         audio.clear();
-        if (position == 0) audio.setSample(0, 0, 1.0f);
+        if (position == 0)
+        {
+            audio.setSample(0, 0, 1.0f);
+        }
         processor->processBlock(audio, midi);
         for (int sample = 0; sample < 256; ++sample)
+        {
             if (position + sample > reportedEnd)
+            {
                 residualBeyondReportedTail = std::max(residualBeyondReportedTail, std::abs(audio.getSample(0, sample)));
+            }
+        }
     }
     EXPECT_LT(residualBeyondReportedTail, 1.0e-6f);
 }

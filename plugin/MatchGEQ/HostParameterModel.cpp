@@ -25,11 +25,18 @@ float bandToHz(float band)
 float hzToBand(float hz)
 {
     const auto& frequencies = eq_core::kIsoFrequencies;
-    if (hz <= frequencies.front()) return 0.0f;
+    if (hz <= frequencies.front())
+    {
+        return 0.0f;
+    }
     for (int high = 1; high < eq_core::kNumBands; ++high)
+    {
         if (hz <= frequencies[high])
+        {
             return static_cast<float>(high - 1) +
                 std::log(hz / frequencies[high - 1]) / std::log(frequencies[high] / frequencies[high - 1]);
+        }
+    }
     return kLastBandPosition;
 }
 
@@ -63,6 +70,7 @@ HostParameterModel::HostParameterModel(juce::AudioProcessor& processor)
         dbAttributes,
         0);
     for (int band = 0; band < eq_core::kNumBands; ++band)
+    {
         addFloat(
             band + kFirstBandIndex,
             parameterId(band + kFirstBandIndex),
@@ -71,6 +79,7 @@ HostParameterModel::HostParameterModel(juce::AudioProcessor& processor)
             0.0f,
             dbAttributes,
             1);
+    }
     addFloat(
         kStrengthIndex,
         parameterId(kStrengthIndex),
@@ -111,12 +120,30 @@ HostParameterModel::HostParameterModel(juce::AudioProcessor& processor)
 
 juce::String HostParameterModel::parameterId(int index)
 {
-    if (index == kOutputGainIndex) return "outputGain";
-    if (index >= kFirstBandIndex && index < kStrengthIndex) return "band" + juce::String(index - kFirstBandIndex);
-    if (index == kStrengthIndex) return "strength";
-    if (index == kLowFrequencyIndex) return "freqLowBand";
-    if (index == kHighFrequencyIndex) return "freqHighBand";
-    if (index == kBypassIndex) return "bypass";
+    if (index == kOutputGainIndex)
+    {
+        return "outputGain";
+    }
+    if (index >= kFirstBandIndex && index < kStrengthIndex)
+    {
+        return "band" + juce::String(index - kFirstBandIndex);
+    }
+    if (index == kStrengthIndex)
+    {
+        return "strength";
+    }
+    if (index == kLowFrequencyIndex)
+    {
+        return "freqLowBand";
+    }
+    if (index == kHighFrequencyIndex)
+    {
+        return "freqHighBand";
+    }
+    if (index == kBypassIndex)
+    {
+        return "bypass";
+    }
     return {};
 }
 
@@ -131,43 +158,74 @@ HostParameterModel::Values HostParameterModel::values() const
 {
     Values result;
     for (int index = 0; index < kParameterCount; ++index)
+    {
         result[index] = value(index);
+    }
     return result;
 }
 
 void HostParameterModel::restore(const Values& values)
 {
     for (int index = 0; index < kParameterCount; ++index)
+    {
         parameters_[index]->setValueNotifyingHost(parameters_[index]->convertTo0to1(values[index]));
+    }
 }
 
 void HostParameterModel::setValue(int index, float newValue)
 {
-    if (!std::isfinite(newValue)) return;
+    if (!std::isfinite(newValue))
+    {
+        return;
+    }
     auto& parameter = *parameters_[index];
     const float normalised = parameter.convertTo0to1(newValue);
-    if (normalised == parameter.getValue()) return;
+    if (normalised == parameter.getValue())
+    {
+        return;
+    }
     const bool completeGesture = gestureDepth_[index] == 0;
-    if (completeGesture) parameter.beginChangeGesture();
+    if (completeGesture)
+    {
+        parameter.beginChangeGesture();
+    }
     parameter.setValueNotifyingHost(normalised);
-    if (completeGesture) parameter.endChangeGesture();
+    if (completeGesture)
+    {
+        parameter.endChangeGesture();
+    }
 }
 
 void HostParameterModel::beginGesture(int control)
 {
-    if (control < 0 || control >= kParameterCount - 1) return;
-    if (gestureDepth_[control + kFirstBandIndex]++ == 0) parameters_[control + kFirstBandIndex]->beginChangeGesture();
+    if (control < 0 || control >= kParameterCount - 1)
+    {
+        return;
+    }
+    if (gestureDepth_[control + kFirstBandIndex]++ == 0)
+    {
+        parameters_[control + kFirstBandIndex]->beginChangeGesture();
+    }
 }
 
 void HostParameterModel::endGesture(int control)
 {
-    if (control < 0 || control >= kParameterCount - 1 || gestureDepth_[control + kFirstBandIndex] == 0) return;
-    if (--gestureDepth_[control + kFirstBandIndex] == 0) parameters_[control + kFirstBandIndex]->endChangeGesture();
+    if (control < 0 || control >= kParameterCount - 1 || gestureDepth_[control + kFirstBandIndex] == 0)
+    {
+        return;
+    }
+    if (--gestureDepth_[control + kFirstBandIndex] == 0)
+    {
+        parameters_[control + kFirstBandIndex]->endChangeGesture();
+    }
 }
 
 void HostParameterModel::setBandGain(int band, float gain, SubscriberId exclude)
 {
-    if (band < 0 || band >= eq_core::kNumBands) return;
+    if (band < 0 || band >= eq_core::kNumBands)
+    {
+        return;
+    }
     setValue(band + kFirstBandIndex, gain);
     presentation_.setBandGain(band, getBandGain(band), exclude);
 }
@@ -182,7 +240,10 @@ void HostParameterModel::setAllBandGains(std::span<const float> gains, Subscribe
     std::array<float, eq_core::kNumBands> applied;
     for (int band = 0; band < eq_core::kNumBands; ++band)
     {
-        if (band < static_cast<int>(gains.size())) setValue(band + kFirstBandIndex, gains[band]);
+        if (band < static_cast<int>(gains.size()))
+        {
+            setValue(band + kFirstBandIndex, gains[band]);
+        }
         applied[band] = getBandGain(band);
     }
     presentation_.setAllBandGains(applied, exclude);
@@ -232,7 +293,9 @@ void HostParameterModel::resetAllBands()
 void HostParameterModel::refreshPresentation()
 {
     for (int band = 0; band < eq_core::kNumBands; ++band)
+    {
         presentation_.setBandGain(band, getBandGain(band));
+    }
     presentation_.setStrength(getStrength());
     presentation_.setFreqLow(getFreqLow());
     presentation_.setFreqHigh(getFreqHigh());
@@ -249,7 +312,9 @@ std::array<float, eq_core::kNumBands> HostParameterModel::effectiveGains() const
     const auto snapshot = values();
     auto gains = eq_core::computeFreqEnvelope(snapshot[kLowFrequencyIndex], snapshot[kHighFrequencyIndex]);
     for (int band = 0; band < eq_core::kNumBands; ++band)
+    {
         gains[band] *= snapshot[band + kFirstBandIndex] * snapshot[kStrengthIndex];
+    }
     return gains;
 }
 

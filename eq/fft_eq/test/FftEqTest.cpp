@@ -56,7 +56,9 @@ static float rms(const std::vector<float>& v, int start, int end)
 {
     double sum = 0.0;
     for (int i = start; i < end; ++i)
+    {
         sum += static_cast<double>(v[i]) * v[i];
+    }
     return static_cast<float>(std::sqrt(sum / (end - start)));
 }
 
@@ -99,7 +101,9 @@ TEST(FftEqTest, SilenceInSilenceOut)
     auto output = processSignal(eq, silence, 512);
 
     for (int i = 0; i < n; ++i)
+    {
         EXPECT_FLOAT_EQ(output[i], 0.0f) << "non-zero at sample " << i;
+    }
 }
 
 TEST(FftEqTest, UnityGainsReconstruct)
@@ -115,14 +119,18 @@ TEST(FftEqTest, UnityGainsReconstruct)
     const int totalSamples = FftEq::kDefaultBlockSize * 4; // 8192
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
+    {
         input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / 44100.0f);
+    }
 
     auto output = processSignal(eq, input, 512);
 
     // Discard first kBlockSize samples (latency pre-fill zeros)
     const int latency = FftEq::kDefaultBlockSize;
     for (int i = latency; i < totalSamples; ++i)
+    {
         EXPECT_NEAR(output[i], input[i - latency], 1e-3f) << "mismatch at sample " << i;
+    }
 }
 
 TEST(FftEqTest, BoostAt1kHzMatchesExpected)
@@ -133,7 +141,9 @@ TEST(FftEqTest, BoostAt1kHzMatchesExpected)
     // 1 kHz pure sine
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
+    {
         input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 1000.0f * i / static_cast<float>(sampleRate));
+    }
 
     auto runWith = [&](std::array<float, eq_core::kNumBands> gains) -> std::vector<float>
     {
@@ -169,7 +179,9 @@ TEST(FftEqTest, ArbitraryBufferSizes)
 
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
+    {
         input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / static_cast<float>(sampleRate));
+    }
 
     std::array<float, eq_core::kNumBands> gains{};
     gains.fill(0.0f);
@@ -202,7 +214,9 @@ TEST(FftEqTest, FlatResponsePreservesSignalForLargeAndVariableHostBuffers)
 
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
+    {
         input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / static_cast<float>(sampleRate));
+    }
 
     for (const int internalBlockSize : {512, 4096})
     {
@@ -250,7 +264,9 @@ TEST(FftEqTest, ImpulseResponseIsIndependentOfPositionWithinBlock)
             const auto shifted = processImpulseAt(shift);
             float maxError = 0.0f;
             for (int i = shift; i < signalLength; ++i)
+            {
                 maxError = std::max(maxError, std::abs(shifted[i] - unshifted[i - shift]));
+            }
 
             EXPECT_LE(maxError, 1.0e-5f) << "sample rate " << sampleRate << ", internal block size " << blockSize;
         }
@@ -300,13 +316,17 @@ TEST(FftEqTest, BlockProcessingMatchesLinearConvolutionWithImpulseResponse)
         double sample = 0.0;
         const int lastInputIndex = std::min(outputIndex, inputLength - 1);
         for (int inputIndex = 0; inputIndex <= lastInputIndex; ++inputIndex)
+        {
             sample += static_cast<double>(input[inputIndex]) * impulseResponse[outputIndex - inputIndex];
+        }
         expected[outputIndex] = static_cast<float>(sample);
     }
 
     float maxError = 0.0f;
     for (int i = 0; i < outputLength; ++i)
+    {
         maxError = std::max(maxError, std::abs(actual[i] - expected[i]));
+    }
 
     EXPECT_LE(maxError, 1.0e-5f);
 }
@@ -317,7 +337,9 @@ TEST(FftEqTest, EveryIsoBandMeetsCenterFrequencyGainAcrossQualityModes)
     constexpr float toleranceDb = 1.0f;
     std::array<float, eq_core::kNumBands> gains{};
     for (int band = 0; band < eq_core::kNumBands; ++band)
+    {
         gains[band] = band % 2 == 0 ? 6.0f : -6.0f;
+    }
 
     for (const double sampleRate : {44100.0, 48000.0, 96000.0})
     {
@@ -369,7 +391,9 @@ TEST(FftEqTest, ResetClearsState)
     auto output = processSignal(eq, silence, 512);
 
     for (int i = 0; i < n; ++i)
+    {
         EXPECT_NEAR(output[i], 0.0f, 1e-6f) << "non-zero after reset at " << i;
+    }
 }
 
 // Checks that steady-state processing of a pure sine with constant gains produces no
@@ -390,7 +414,9 @@ TEST(FftEqTest, SteadyStateNoClicks)
 
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
+    {
         input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / static_cast<float>(sampleRate));
+    }
 
     auto output = processSignal(eq, input, 512);
 
@@ -414,7 +440,9 @@ TEST(FftEqTest, SteadyStateNoClicksExtremeComb)
 
     std::array<float, eq_core::kNumBands> gains{};
     for (int i = 0; i < eq_core::kNumBands; ++i)
+    {
         gains[i] = (i % 2 == 0) ? 12.0f : -12.0f;
+    }
 
     FftEq eq;
     eq.prepare(sampleRate);
@@ -422,7 +450,9 @@ TEST(FftEqTest, SteadyStateNoClicksExtremeComb)
 
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
+    {
         input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / static_cast<float>(sampleRate));
+    }
 
     auto output = processSignal(eq, input, 512);
 
@@ -457,7 +487,9 @@ static void runProcessBlockIntegration(
         std::array<float, eq_core::kNumBands> effective;
         const float strength = model.getStrength();
         for (int i = 0; i < eq_core::kNumBands; ++i)
+        {
             effective[i] = model.getBandGain(i) * strength;
+        }
         eq.setGains(effective);
     };
     const auto subscription0 = model.registerBandChangedCallback([&](int, float) { syncGains(); });
@@ -484,9 +516,11 @@ static void runProcessBlockIntegration(
         {
             auto* data = buffer.getWritePointer(ch);
             for (int i = 0; i < n; ++i)
+            {
                 data[i] = std::sin(
                     2.0f * std::numbers::pi_v<float> * 440.0f * static_cast<float>(pos + i) /
                     static_cast<float>(sampleRate));
+            }
         }
 
         // processBlock body (capture skipped, not bypassed)
@@ -520,7 +554,9 @@ TEST(FftEqTest, ProcessBlockIntegration_ExtremeComb)
 {
     std::array<float, eq_core::kNumBands> gains{};
     for (int i = 0; i < eq_core::kNumBands; ++i)
+    {
         gains[i] = (i % 2 == 0) ? 12.0f : -12.0f;
+    }
 
     // Max amplitude after comb filter ≤ 4×; max derivative ≈ 0.25/sample → 1.0 has 4× margin
     runProcessBlockIntegration(gains, /*dawBufSize=*/128, /*clickThreshold=*/1.0f);
@@ -568,10 +604,12 @@ TEST(FftEqTest, OctaveSines_AlternatingGains_NoArtifactAt3712)
             {
                 float s = 0.0f;
                 for (float f : freqs)
+                {
                     s += amp *
                         std::sin(
                              2.0f * std::numbers::pi_v<float> * f * static_cast<float>(pos + i) /
                              static_cast<float>(sampleRate));
+                }
                 data[i] = s;
             }
         }
@@ -588,9 +626,13 @@ TEST(FftEqTest, OctaveSines_AlternatingGains_NoArtifactAt3712)
         float delta = std::abs(leftOut[i] - leftOut[i - 1]);
         int off = i % blockSize;
         if (off == 3712)
+        {
             maxDeltaAt3712 = std::max(maxDeltaAt3712, delta);
+        }
         else if (off == 0)
+        {
             maxDeltaAtBlockBoundary = std::max(maxDeltaAtBlockBoundary, delta);
+        }
     }
 
     // Natural max inter-sample delta for these sines after EQ ≈ 0.04/sample.
@@ -608,7 +650,9 @@ TEST(FftEqTest, GainUpdateNoNaN)
     const int totalSamples = FftEq::kDefaultBlockSize * 16;
     std::vector<float> input(totalSamples);
     for (int i = 0; i < totalSamples; ++i)
+    {
         input[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * i / 44100.0f);
+    }
 
     // Start a thread that repeatedly updates gains while we process
     std::atomic<bool> stop{false};
@@ -620,7 +664,9 @@ TEST(FftEqTest, GainUpdateNoNaN)
             {
                 std::array<float, eq_core::kNumBands> gains{};
                 for (int i = 0; i < eq_core::kNumBands; ++i)
+                {
                     gains[i] = static_cast<float>((tick + i) % 13) - 6.0f;
+                }
                 eq.setGains(gains);
                 ++tick;
             }
@@ -658,7 +704,9 @@ TEST(FftEqTest, GainTransitionKeepsStereoChannelsCoherent)
         if (position == blockSize * 4)
         {
             for (int band = 0; band < eq_core::kNumBands; ++band)
+            {
                 gains[band] = band % 2 == 0 ? 12.0f : -12.0f;
+            }
             eq.setGains(gains);
         }
 
@@ -679,7 +727,9 @@ TEST(FftEqTest, GainTransitionKeepsStereoChannelsCoherent)
     }
 
     for (int i = 0; i < totalSamples; ++i)
+    {
         EXPECT_NEAR(left[i], right[i], 1.0e-6f) << "sample " << i;
+    }
 }
 
 TEST(FftEqTest, GainTransitionDoesNotCreateClicks)
@@ -700,7 +750,9 @@ TEST(FftEqTest, GainTransitionDoesNotCreateClicks)
         if (position == blockSize * 4 || position == blockSize * 10)
         {
             for (int band = 0; band < eq_core::kNumBands; ++band)
+            {
                 gains[band] = gains[band] == 0.0f ? (band % 2 == 0 ? 12.0f : -12.0f) : 0.0f;
+            }
             eq.setGains(gains);
         }
 

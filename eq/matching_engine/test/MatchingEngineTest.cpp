@@ -111,7 +111,9 @@ TEST(MatchingEngineTest, CentresCorrectionByBandAndIgnoresInputHeadroom)
 
     auto quieter = target;
     for (float& value : quieter.magnitudeDb)
+    {
         value -= headroomDb;
+    }
 
     const MatchingEngine engine;
     const MatchingEngine::Config config{12.0f, 1.0f};
@@ -122,7 +124,9 @@ TEST(MatchingEngineTest, CentresCorrectionByBandAndIgnoresInputHeadroom)
     EXPECT_NEAR(correction[midBand], 0.0f, 0.01f);
     EXPECT_NEAR(correction[highBand], 6.0f, 0.01f);
     for (size_t band = 0; band < correction.size(); ++band)
+    {
         EXPECT_NEAR(quietCorrection[band], correction[band], 0.01f) << "band " << band;
+    }
 }
 
 TEST(MatchingEngineTest, SpectralRmsUsesTotalEnergyAndIgnoresInputHeadroom)
@@ -136,7 +140,9 @@ TEST(MatchingEngineTest, SpectralRmsUsesTotalEnergyAndIgnoresInputHeadroom)
     setRange(reference, 40.0f, 90.0f, 0.0f);
     auto quieter = target;
     for (float& value : quieter.magnitudeDb)
+    {
         value -= 5.0f;
+    }
 
     const MatchingEngine engine;
     const MatchingEngine::Config config{.maxCorrectionDb = 12.0f, .useSpectralRms = true};
@@ -147,7 +153,9 @@ TEST(MatchingEngineTest, SpectralRmsUsesTotalEnergyAndIgnoresInputHeadroom)
     EXPECT_NEAR(median[midBand], 0.0f, 0.01f);
     EXPECT_NEAR(correction[midBand], -6.0f, 0.01f);
     for (size_t band = 0; band < correction.size(); ++band)
+    {
         EXPECT_NEAR(quietCorrection[band], correction[band], 0.01f) << "band " << band;
+    }
 }
 
 TEST(MatchingEngineTest, CorrectionRespectsSoftClip)

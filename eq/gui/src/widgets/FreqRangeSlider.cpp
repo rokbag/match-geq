@@ -53,31 +53,49 @@ void FreqRangeSlider::mouseDown(const juce::MouseEvent& e)
     float highX = bandToX(highBand_);
 
     if (std::abs(mx - lowX) <= kHitRadius)
+    {
         dragging_ = DragTarget::Low;
+    }
     else if (std::abs(mx - highX) <= kHitRadius)
+    {
         dragging_ = DragTarget::High;
+    }
     else
+    {
         dragging_ = DragTarget::None;
+    }
 
-    if (dragging_ != DragTarget::None && onGestureStarted) onGestureStarted(dragging_ == DragTarget::Low);
+    if (dragging_ != DragTarget::None && onGestureStarted)
+    {
+        onGestureStarted(dragging_ == DragTarget::Low);
+    }
     repaint();
 }
 
 void FreqRangeSlider::mouseDrag(const juce::MouseEvent& e)
 {
-    if (dragging_ == DragTarget::None) return;
+    if (dragging_ == DragTarget::None)
+    {
+        return;
+    }
 
     float band = xToBand(static_cast<float>(e.x));
 
     if (dragging_ == DragTarget::Low)
     {
         lowBand_ = std::min(band, highBand_);
-        if (onLowChanged) onLowChanged(lowBand_);
+        if (onLowChanged)
+        {
+            onLowChanged(lowBand_);
+        }
     }
     else
     {
         highBand_ = std::max(band, lowBand_);
-        if (onHighChanged) onHighChanged(highBand_);
+        if (onHighChanged)
+        {
+            onHighChanged(highBand_);
+        }
     }
 
     repaint();
@@ -85,7 +103,10 @@ void FreqRangeSlider::mouseDrag(const juce::MouseEvent& e)
 
 void FreqRangeSlider::mouseUp(const juce::MouseEvent&)
 {
-    if (dragging_ != DragTarget::None && onGestureEnded) onGestureEnded(dragging_ == DragTarget::Low);
+    if (dragging_ != DragTarget::None && onGestureEnded)
+    {
+        onGestureEnded(dragging_ == DragTarget::Low);
+    }
     dragging_ = DragTarget::None;
     repaint();
 }
@@ -98,13 +119,19 @@ void FreqRangeSlider::mouseDoubleClick(const juce::MouseEvent& e)
     if (std::abs(mx - bandToX(lowBand_)) <= kHitRadius)
     {
         lowBand_ = 0.0f;
-        if (onLowChanged) onLowChanged(lowBand_);
+        if (onLowChanged)
+        {
+            onLowChanged(lowBand_);
+        }
         repaint();
     }
     else if (std::abs(mx - bandToX(highBand_)) <= kHitRadius)
     {
         highBand_ = static_cast<float>(eq_core::kNumBands - 1);
-        if (onHighChanged) onHighChanged(highBand_);
+        if (onHighChanged)
+        {
+            onHighChanged(highBand_);
+        }
         repaint();
     }
 }

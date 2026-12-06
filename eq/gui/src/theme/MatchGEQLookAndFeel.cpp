@@ -32,7 +32,10 @@ void drawGraphiteButtonFace(
     bool down)
 {
     using namespace colors::graphite;
-    if (face.isEmpty()) return;
+    if (face.isEmpty())
+    {
+        return;
+    }
 
     constexpr float kCorner = 5.7f;
     const auto shadow = face.translated(0.0f, down ? 1.0f : 2.4f);
@@ -106,20 +109,31 @@ juce::Image makeGraphiteTexture()
 
     juce::Image tile(juce::Image::ARGB, kWidth * 2, kHeight * 2, true);
     juce::MemoryOutputStream compressed;
-    if (!juce::Base64::convertFromBase64(compressed, encoded)) return tile;
+    if (!juce::Base64::convertFromBase64(compressed, encoded))
+    {
+        return tile;
+    }
 
     juce::MemoryInputStream source(compressed.getData(), compressed.getDataSize(), false);
     juce::GZIPDecompressorInputStream stream(&source, false, juce::GZIPDecompressorInputStream::gzipFormat);
     std::array<juce::uint8, kWidth * kHeight> samples{};
-    if (stream.read(samples.data(), static_cast<int>(samples.size())) != static_cast<int>(samples.size())) return tile;
+    if (stream.read(samples.data(), static_cast<int>(samples.size())) != static_cast<int>(samples.size()))
+    {
+        return tile;
+    }
 
     // A brightness bias along a sampled edge would otherwise repeat as a vertical line.
     std::array<int, kWidth> columnTotals{};
     for (int y = 0; y < kHeight; ++y)
+    {
         for (int x = 0; x < kWidth; ++x)
+        {
             columnTotals[x] += samples[y * kWidth + x];
+        }
+    }
 
     for (int y = 0; y < kHeight; ++y)
+    {
         for (int x = 0; x < kWidth; ++x)
         {
             const auto shade =
@@ -134,6 +148,7 @@ juce::Image makeGraphiteTexture()
             tile.setPixelAt(x, mirrorY, pixel);
             tile.setPixelAt(mirrorX, mirrorY, pixel);
         }
+    }
     return tile;
 }
 
@@ -180,7 +195,10 @@ void drawGraphiteFrame(juce::Graphics& g, juce::Rectangle<float> face, float rad
 void drawGraphiteMetalCap(juce::Graphics& g, juce::Rectangle<float> face, juce::Colour mark, bool active)
 {
     using namespace colors::graphite;
-    if (face.isEmpty()) return;
+    if (face.isEmpty())
+    {
+        return;
+    }
 
     constexpr float kCorner = 3.2f;
     for (int layer = 3; layer > 0; --layer)
@@ -259,7 +277,9 @@ void drawGraphiteFader(juce::Graphics& g, juce::Slider& slider, float x, float p
     {
         g.setColour(kSecondary.withAlpha(0.6f));
         for (auto tick = top + 2.0f; tick <= bottom; tick += kTickSpacing)
+        {
             g.drawHorizontalLine(juce::roundToInt(tick), x + 9.0f, x + 18.0f);
+        }
     }
 
     const auto capWidth = std::min(sideFader ? 39.0f : 28.0f, static_cast<float>(slider.getWidth()) - 4.0f);
@@ -397,13 +417,19 @@ MatchGEQLookAndFeel::MatchGEQLookAndFeel()
 
 std::unique_ptr<MatchGEQLookAndFeel> MatchGEQLookAndFeel::create(bool graphite)
 {
-    if (graphite) return std::make_unique<HardwareGraphiteLookAndFeel>();
+    if (graphite)
+    {
+        return std::make_unique<HardwareGraphiteLookAndFeel>();
+    }
     return std::make_unique<MatchGEQLookAndFeel>();
 }
 
 const MatchGEQLookAndFeel& MatchGEQLookAndFeel::forComponent(const juce::Component& component)
 {
-    if (const auto* theme = dynamic_cast<const MatchGEQLookAndFeel*>(&component.getLookAndFeel())) return *theme;
+    if (const auto* theme = dynamic_cast<const MatchGEQLookAndFeel*>(&component.getLookAndFeel()))
+    {
+        return *theme;
+    }
     static const MatchGEQLookAndFeel fallback;
     return fallback;
 }
@@ -439,10 +465,14 @@ void HardwareGraphiteLookAndFeel::drawLinearSlider(
     juce::Slider& slider)
 {
     if (style == juce::Slider::LinearVertical)
+    {
         drawGraphiteFader(g, slider, static_cast<float>(x + width / 2), sliderPos);
+    }
     else
+    {
         MatchGEQLookAndFeel::drawLinearSlider(
             g, x, y, width, height, sliderPos, minSliderPos, maxSliderPos, style, slider);
+    }
 }
 
 void HardwareGraphiteLookAndFeel::drawButtonBackground(
@@ -472,7 +502,10 @@ void HardwareGraphiteLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextBu
     {
         auto textBounds = face.withTrimmedLeft(13).withTrimmedRight(22);
         const bool references = id == "match-references";
-        if (references) textBounds = textBounds.withHeight(19);
+        if (references)
+        {
+            textBounds = textBounds.withHeight(19);
+        }
         drawGraphiteButtonCaption(
             g,
             button,
@@ -495,9 +528,13 @@ void HardwareGraphiteLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextBu
 void HardwareGraphiteLookAndFeel::drawLabel(juce::Graphics& g, juce::Label& label)
 {
     if (label.getComponentID() == "match-popup")
+    {
         drawGraphitePanel(g, label.getLocalBounds().withTrimmedBottom(2));
+    }
     else
+    {
         MatchGEQLookAndFeel::drawLabel(g, label);
+    }
 }
 
 void HardwareGraphiteLookAndFeel::drawToggleButton(
@@ -627,12 +664,19 @@ void MatchGEQLookAndFeel::drawButtonBackground(
     auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
     auto baseColour = backgroundColour.withAlpha(1.0f);
     const bool isMatchButton = button.getButtonText() == "Match";
-    if (isMatchButton) baseColour = colors::kButtonBackground.brighter(0.04f);
+    if (isMatchButton)
+    {
+        baseColour = colors::kButtonBackground.brighter(0.04f);
+    }
 
     if (isDown)
+    {
         baseColour = baseColour.brighter(0.08f);
+    }
     else if (isHighlighted)
+    {
         baseColour = baseColour.brighter(0.04f);
+    }
 
     g.setColour(baseColour);
     g.fillRoundedRectangle(bounds, 5.0f);
@@ -672,9 +716,13 @@ void MatchGEQLookAndFeel::drawToggleButton(
         ? colors::kBypassOn.withAlpha(0.20f).overlaidWith(colors::kButtonBackground)
         : colors::kButtonBackground;
     if (isDown)
+    {
         baseColour = baseColour.brighter(0.08f);
+    }
     else if (isHighlighted)
+    {
         baseColour = baseColour.brighter(0.04f);
+    }
 
     g.setColour(baseColour);
     g.fillRoundedRectangle(bounds, 5.0f);
@@ -942,7 +990,10 @@ void MatchGEQLookAndFeel::drawPlotLegend(
     auto row = legend.reduced(kPaddingX, kPaddingY);
     for (const auto& entry : entries)
     {
-        if (!entry.visible) continue;
+        if (!entry.visible)
+        {
+            continue;
+        }
         const auto item = row.removeFromTop(kRowHeight);
         drawPlotSwatch(g, entry, {item.getX(), item.getCentreY()}, kSwatchWidth, entry.dashed ? 1.5f : 1.0f);
         g.setColour(findColour(secondaryTextColourId));
@@ -973,13 +1024,21 @@ void HardwareGraphiteLookAndFeel::drawPlotLegend(
 
     float width = -kItemGap;
     for (const auto& entry : entries)
-        if (entry.visible) width += itemWidth(entry) + kItemGap;
+    {
+        if (entry.visible)
+        {
+            width += itemWidth(entry) + kItemGap;
+        }
+    }
 
     auto row = header.withSizeKeepingCentre(width, headerHeight);
     g.setFont(font);
     for (const auto& entry : entries)
     {
-        if (!entry.visible) continue;
+        if (!entry.visible)
+        {
+            continue;
+        }
         const auto item = row.removeFromLeft(itemWidth(entry));
         drawPlotSwatch(g, entry, {item.getX(), item.getCentreY()}, kSwatchWidth, 1.7f);
         g.setColour(findColour(secondaryTextColourId));
@@ -1006,7 +1065,9 @@ juce::Font HardwareGraphiteLookAndFeel::getLabelFont(juce::Label& label)
 {
     const auto* slider = dynamic_cast<const juce::Slider*>(label.getParentComponent());
     if (slider != nullptr && slider->getSliderStyle() == juce::Slider::LinearVertical)
+    {
         return graphiteFont(slider->getComponentID() == "eq-band-fader" ? 14.5f : 18.5f);
+    }
     return MatchGEQLookAndFeel::getLabelFont(label);
 }
 
@@ -1014,7 +1075,9 @@ juce::Label* HardwareGraphiteLookAndFeel::createSliderTextBox(juce::Slider& slid
 {
     auto* label = MatchGEQLookAndFeel::createSliderTextBox(slider);
     if (slider.getComponentID() == "eq-band-fader")
+    {
         label->setColour(juce::Label::textColourId, colors::graphite::kSecondary);
+    }
     return label;
 }
 
@@ -1185,7 +1248,10 @@ void HardwareGraphiteLookAndFeel::drawFrequencyRange(
         const auto lowerHz = eq_core::kIsoFrequencies[lower];
         const auto upperHz = eq_core::kIsoFrequencies[upper];
         const auto hz = lowerHz * std::pow(upperHz / lowerHz, band - static_cast<float>(lower));
-        if (hz < 1000.0f) return juce::String(juce::roundToInt(hz)) + " Hz";
+        if (hz < 1000.0f)
+        {
+            return juce::String(juce::roundToInt(hz)) + " Hz";
+        }
         return juce::String(hz / 1000.0f, 2).trimCharactersAtEnd("0").trimCharactersAtEnd(".") + " kHz";
     };
     constexpr int kReadoutWidth = 66;

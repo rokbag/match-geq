@@ -28,7 +28,10 @@ Subscription& Subscription::operator=(Subscription&& other) noexcept
 void Subscription::disconnect()
 {
     id_ = -1;
-    if (auto action = std::exchange(disconnect_, {})) action();
+    if (auto action = std::exchange(disconnect_, {}))
+    {
+        action();
+    }
 }
 int Subscription::id() const
 {

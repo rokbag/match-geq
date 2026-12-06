@@ -93,7 +93,9 @@ void drawGraphiteChassis(
     MatchGEQLookAndFeel::drawGraphitePanel(
         g, bounds.toFloat().reduced(0.9f), kChassis.brighter(0.08f), kChassis.darker(0.48f), 7.0f);
     for (auto panel : {sidePanel, bandPanel})
+    {
         MatchGEQLookAndFeel::drawGraphitePanel(g, panel);
+    }
 
     drawGraphiteRangeTransition(g, bandPanel, range);
 
@@ -111,11 +113,13 @@ void drawGraphiteChassis(
     g.setFont(juce::Font(juce::FontOptions(15.0f)).withHorizontalScale(0.83f).withExtraKerningFactor(0.05f));
     constexpr int kSideCaptionInset = 17;
     for (auto y : {sidePanel.getY(), divider})
+    {
         g.drawText(
             y == divider ? "OUTPUT" : "STRENGTH",
             sidePanel.withY(y + kSideCaptionInset).withHeight(20),
             juce::Justification::centred,
             false);
+    }
 }
 
 } // namespace
@@ -182,7 +186,10 @@ MatchGEQEditor::MatchGEQEditor(
         false,
         graphite_ ? kGraphiteSideReadoutWidth : 54,
         graphite_ ? kGraphiteSideReadoutHeight : 18);
-    if (graphite_) outputGainSlider_.setTextValueSuffix(" dB");
+    if (graphite_)
+    {
+        outputGainSlider_.setTextValueSuffix(" dB");
+    }
     outputGainSlider_.setDoubleClickReturnValue(true, 0.0);
     outputGainSlider_.setTooltip("Output gain");
     outputGainSlider_.setLookAndFeel(lookAndFeel_.get());
@@ -200,11 +207,17 @@ MatchGEQEditor::MatchGEQEditor(
     controlBar_->onPanelToggled = [this]()
     {
         if (graphite_)
+        {
             matchDrawer_->toggleSettings();
+        }
         else if (drawerVisible_)
+        {
             closeDrawer();
+        }
         else
+        {
             openDrawer();
+        }
     };
 
     controlBar_->onReset = [this]() { model_.resetAllBands(); };
@@ -217,7 +230,10 @@ MatchGEQEditor::MatchGEQEditor(
 
     matchDrawer_->onIrSizeChanged = [this](int size)
     {
-        if (onIrSizeChanged) onIrSizeChanged(size);
+        if (onIrSizeChanged)
+        {
+            onIrSizeChanged(size);
+        }
     };
 
     // Model callbacks
@@ -229,10 +245,15 @@ MatchGEQEditor::MatchGEQEditor(
             juce::MessageManager::callAsync(
                 [safeThis]()
                 {
-                    if (safeThis == nullptr) return;
+                    if (safeThis == nullptr)
+                    {
+                        return;
+                    }
                     std::array<float, eq_core::kNumBands> gains;
                     for (int i = 0; i < eq_core::kNumBands; ++i)
+                    {
                         gains[i] = safeThis->model_.getBandGain(i);
+                    }
                     safeThis->curveDisplay_->setDisplayRange(safeThis->eqPanel_->getMaxDb());
                     safeThis->curveDisplay_->updateGains(gains);
                 });
@@ -244,7 +265,10 @@ MatchGEQEditor::MatchGEQEditor(
             juce::MessageManager::callAsync(
                 [safeThis, gains = std::vector<float>(g.begin(), g.end())]()
                 {
-                    if (safeThis == nullptr) return;
+                    if (safeThis == nullptr)
+                    {
+                        return;
+                    }
                     safeThis->curveDisplay_->setDisplayRange(safeThis->eqPanel_->getMaxDb());
                     safeThis->curveDisplay_->updateGains(gains);
                 });
@@ -256,7 +280,10 @@ MatchGEQEditor::MatchGEQEditor(
             juce::MessageManager::callAsync(
                 [safeThis, strength]()
                 {
-                    if (safeThis == nullptr) return;
+                    if (safeThis == nullptr)
+                    {
+                        return;
+                    }
                     safeThis->curveDisplay_->updateStrength(strength);
                     safeThis->strengthSlider_.setValue(
                         static_cast<double>(strength) * 100.0, juce::dontSendNotification);
@@ -269,7 +296,10 @@ MatchGEQEditor::MatchGEQEditor(
             juce::MessageManager::callAsync(
                 [safeThis, low, high]()
                 {
-                    if (safeThis == nullptr) return;
+                    if (safeThis == nullptr)
+                    {
+                        return;
+                    }
                     safeThis->freqRangeSlider_->setValues(low, high);
                     safeThis->curveDisplay_->updateFreqRange(low, high);
                 });
@@ -281,23 +311,36 @@ MatchGEQEditor::MatchGEQEditor(
             juce::MessageManager::callAsync(
                 [safeThis]()
                 {
-                    if (safeThis == nullptr) return;
+                    if (safeThis == nullptr)
+                    {
+                        return;
+                    }
                     if (safeThis->status_.getState() == eq_core::IMatchingStatus::State::Ready)
+                    {
                         safeThis->curveDisplay_->updateSuggestedGains(safeThis->status_.getLastCorrection());
+                    }
                     else
+                    {
                         safeThis->curveDisplay_->clearSuggestedGains();
+                    }
 
                     if (safeThis->status_.hasRefSpectrum())
+                    {
                         safeThis->curveDisplay_->updateRefBands(safeThis->status_.getRefSpectrumBands());
+                    }
                     else
+                    {
                         safeThis->curveDisplay_->clearRefBands();
+                    }
                 });
         });
 
     // Initial state
     std::array<float, eq_core::kNumBands> initGains;
     for (int i = 0; i < eq_core::kNumBands; ++i)
+    {
         initGains[i] = model_.getBandGain(i);
+    }
     curveDisplay_->setDisplayRange(eqPanel_->getMaxDb());
     curveDisplay_->updateGains(initGains);
     curveDisplay_->updateStrength(model_.getStrength());
@@ -305,8 +348,13 @@ MatchGEQEditor::MatchGEQEditor(
     strengthSlider_.setValue(static_cast<double>(model_.getStrength()) * 100.0, juce::dontSendNotification);
     freqRangeSlider_->setValues(model_.getFreqLow(), model_.getFreqHigh());
     if (status_.getState() == eq_core::IMatchingStatus::State::Ready)
+    {
         curveDisplay_->updateSuggestedGains(status_.getLastCorrection());
-    if (status_.hasRefSpectrum()) curveDisplay_->updateRefBands(status_.getRefSpectrumBands());
+    }
+    if (status_.hasRefSpectrum())
+    {
+        curveDisplay_->updateRefBands(status_.getRefSpectrumBands());
+    }
 
     setSize(graphite_ ? kGraphiteWidth : 1170, graphite_ ? kGraphiteHeight : 586);
 }
@@ -329,9 +377,14 @@ void MatchGEQEditor::setDisplayRange(float maxDb)
 
 MatchGEQEditor::~MatchGEQEditor()
 {
-    if (graphite_) removeMouseListener(matchDrawer_.get());
+    if (graphite_)
+    {
+        removeMouseListener(matchDrawer_.get());
+    }
     for (auto& subscription : subscriptions_)
+    {
         subscription.disconnect();
+    }
     setLookAndFeel(nullptr);
 }
 
@@ -416,9 +469,11 @@ void MatchGEQEditor::resized()
         side = side.withBottom(eqPanel_->getBottom() + kReadoutBottomPadding);
         const auto halfSideHeight = side.getHeight() / 2;
         for (auto* slider : {&strengthSlider_, &outputGainSlider_})
+        {
             slider->setBounds(side.removeFromTop(halfSideHeight)
                                   .withTrimmedTop(kSideHeadingSpace)
                                   .withTrimmedBottom(kSideBottomSpace));
+        }
 
         return;
     }
@@ -445,7 +500,10 @@ void MatchGEQEditor::resized()
 
     eqPanel_->setBounds(bounds);
 
-    if (drawerVisible_) matchDrawer_->setBounds(drawerBounds(*controlBar_, *freqRangeSlider_, false));
+    if (drawerVisible_)
+    {
+        matchDrawer_->setBounds(drawerBounds(*controlBar_, *freqRangeSlider_, false));
+    }
 }
 
 void MatchGEQEditor::openDrawer()

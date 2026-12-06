@@ -44,6 +44,7 @@ IncludeCategories:
 IndentCaseLabels: true
 KeepEmptyLinesAtTheStartOfBlocks: false
 MaxEmptyLinesToKeep: 1
+InsertBraces: true
 BraceWrapping:
    AfterNamespace: false
    AfterUnion: true
@@ -54,7 +55,7 @@ SortIncludes: true
 SpaceBeforeAssignmentOperators: true
 SpaceBeforeParens: ControlStatements
 SpaceInEmptyParentheses: false
-Standard: Cpp11
+Standard: Latest
 ---
 Language: Proto
 AlwaysBreakAfterReturnType: All

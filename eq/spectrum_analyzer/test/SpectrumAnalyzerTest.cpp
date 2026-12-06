@@ -16,7 +16,10 @@ TEST(SpectrumAnalyzerTest, IncompleteWindowHasNoSpectrum)
     {
         for (const int length : {0, 1, fftSize - 1, static_cast<int>(sampleRate)})
         {
-            if (length >= fftSize) continue;
+            if (length >= fftSize)
+            {
+                continue;
+            }
             const auto result = analyzer.analyze(std::vector<float>(length, 0.5f), sampleRate);
             EXPECT_TRUE(result.magnitudeDb.empty()) << length << " samples at " << sampleRate;
         }
@@ -31,7 +34,9 @@ TEST(SpectrumAnalyzerTest, CompleteSilentWindowHasNoiseFloor)
         const auto result = analyzer.analyze(std::vector<float>(length, 0.0f), 48000.0);
         ASSERT_EQ(result.magnitudeDb.size(), 32769);
         for (const auto db : result.magnitudeDb)
+        {
             EXPECT_FLOAT_EQ(db, -200.0f);
+        }
     }
 }
 

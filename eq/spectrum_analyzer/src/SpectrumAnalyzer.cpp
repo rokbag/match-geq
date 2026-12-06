@@ -19,7 +19,10 @@ SpectrumData SpectrumAnalyzer::analyze(std::span<const float> audioData, double 
 {
     // Only complete Hann windows are analyzed, including at the end of the recording.
     // An empty spectrum denotes insufficient data, not a flat 0 dB measurement.
-    if (audioData.size() < static_cast<size_t>(fftSize_)) return {{}, sampleRate, fftSize_};
+    if (audioData.size() < static_cast<size_t>(fftSize_))
+    {
+        return {{}, sampleRate, fftSize_};
+    }
 
     const int hopSize = fftSize_ / 2; // 50% overlap
     const int numBins = fftSize_ / 2 + 1;
@@ -77,7 +80,10 @@ StereoSpectrum SpectrumAnalyzer::analyzeStereo(
     std::span<const float> right,
     double sampleRate) const
 {
-    if (left.size() != right.size() || left.size() < static_cast<size_t>(fftSize_)) return {};
+    if (left.size() != right.size() || left.size() < static_cast<size_t>(fftSize_))
+    {
+        return {};
+    }
 
     StereoSpectrum result;
     result.channels = {analyze(left, sampleRate), analyze(right, sampleRate)};
@@ -93,12 +99,17 @@ StereoSpectrum SpectrumAnalyzer::analyzeStereo(
 
 SpectrumData SpectrumAnalyzer::average(std::span<const SpectrumData> spectra)
 {
-    if (spectra.empty()) return {};
+    if (spectra.empty())
+    {
+        return {};
+    }
     for (const auto& spectrum : spectra)
     {
         if (spectrum.magnitudeDb.empty() || spectrum.magnitudeDb.size() != spectra.front().magnitudeDb.size() ||
             spectrum.fftSize != spectra.front().fftSize || spectrum.sampleRate != spectra.front().sampleRate)
+        {
             return {};
+        }
     }
 
     auto computeMedian = [](const std::vector<float>& v) -> float
@@ -139,14 +150,19 @@ StereoSpectrum SpectrumAnalyzer::averageStereo(std::vector<StereoSpectrum> spect
     std::array<std::vector<SpectrumData>, 2> channelSpectra;
     for (auto& spectrum : spectra)
     {
-        if (!spectrum.hasChannels()) return {};
+        if (!spectrum.hasChannels())
+        {
+            return {};
+        }
         powerSpectra.push_back(std::move(spectrum.power));
         for (size_t channel = 0; channel < channelSpectra.size(); ++channel)
         {
             auto& channelSpectrum = spectrum.channels[channel];
             if (*std::max_element(channelSpectrum.magnitudeDb.begin(), channelSpectrum.magnitudeDb.end()) >
                 noiseFloorDb)
+            {
                 channelSpectra[channel].push_back(std::move(channelSpectrum));
+            }
         }
     }
 
@@ -155,12 +171,16 @@ StereoSpectrum SpectrumAnalyzer::averageStereo(std::vector<StereoSpectrum> spect
     for (size_t channel = 0; channel < channelSpectra.size(); ++channel)
     {
         if (channelSpectra[channel].empty())
+        {
             result.channels[channel] = {
                 std::vector<float>(result.power.magnitudeDb.size(), noiseFloorDb),
                 result.power.sampleRate,
                 result.power.fftSize};
+        }
         else
+        {
             result.channels[channel] = average(channelSpectra[channel]);
+        }
     }
     return result;
 }

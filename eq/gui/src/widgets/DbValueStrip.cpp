@@ -12,7 +12,9 @@ void DbValueStrip::updateGains(std::span<const float> gains)
 {
     int n = std::min(static_cast<int>(gains.size()), eq_core::kNumBands);
     for (int i = 0; i < n; ++i)
+    {
         gains_[i] = gains[i];
+    }
     repaint();
 }
 
@@ -27,7 +29,10 @@ void DbValueStrip::paint(juce::Graphics& g)
     {
         float val = gains_[i];
         bool active = std::abs(val) > 0.05f;
-        if (!active) continue; // hide 0.0 values to reduce clutter
+        if (!active)
+        {
+            continue; // hide 0.0 values to reduce clutter
+        }
 
         g.setColour(colors::kSliderActiveFill);
 

@@ -35,7 +35,9 @@ static int fftOrderForSize(int fftSize)
 FftEq::FftEq()
 {
     for (auto& a : pendingGains_)
+    {
         a.store(0.0f, std::memory_order_relaxed);
+    }
     fft_ = std::make_unique<juce::dsp::FFT>(fftOrderForBlockSize(blockSize_));
     filterDesignFft_ = std::make_unique<juce::dsp::FFT>(fftOrderForSize(kFilterLength));
     filterPartitionFft_ = std::make_unique<juce::dsp::FFT>(fftOrderForBlockSize(blockSize_));
@@ -50,7 +52,10 @@ void FftEq::setBlockSize(int blockSize)
     filterPartitionFft_ = std::make_unique<juce::dsp::FFT>(fftOrderForBlockSize(blockSize_));
     allocateBuffers();
     reset();
-    if (sampleRate_ > 0.0) rebuildFilter();
+    if (sampleRate_ > 0.0)
+    {
+        rebuildFilter();
+    }
 }
 
 void FftEq::allocateBuffers()
@@ -62,7 +67,9 @@ void FftEq::allocateBuffers()
 
     const auto partitionDataSize = static_cast<size_t>(numPartitions()) * static_cast<size_t>(spectrumSize());
     for (auto& slot : filterSlots_)
+    {
         slot.assign(partitionDataSize, 0.0f);
+    }
     previousFilterPartitions_.assign(partitionDataSize, 0.0f);
     activeFilterSlot_.store(0, std::memory_order_relaxed);
     pendingFilterSlot_.store(-1, std::memory_order_relaxed);
@@ -113,20 +120,29 @@ void FftEq::setGains(std::span<const float, eq_core::kNumBands> gainsDb)
     for (;;)
     {
         while ((sequence & 1U) != 0U)
+        {
             sequence = pendingGainsSequence_.load(std::memory_order_relaxed);
+        }
 
         if (pendingGainsSequence_.compare_exchange_weak(
                 sequence, sequence + 1, std::memory_order_acquire, std::memory_order_relaxed))
+        {
             break;
+        }
     }
 
     for (int i = 0; i < eq_core::kNumBands; ++i)
+    {
         pendingGains_[i].store(gainsDb[i], std::memory_order_relaxed);
+    }
     const auto publishedSequence = sequence + 2;
     pendingGainsSequence_.store(publishedSequence, std::memory_order_release);
 
     const std::scoped_lock lock(filterBuildMutex_);
-    if (pendingGainsSequence_.load(std::memory_order_acquire) != publishedSequence) return;
+    if (pendingGainsSequence_.load(std::memory_order_acquire) != publishedSequence)
+    {
+        return;
+    }
 
     int buildSlot = -1;
     for (int slot = 0; slot < kFilterSlotCount; ++slot)
@@ -140,7 +156,10 @@ void FftEq::setGains(std::span<const float, eq_core::kNumBands> gainsDb)
         }
     }
     jassert(buildSlot >= 0);
-    if (buildSlot < 0) return;
+    if (buildSlot < 0)
+    {
+        return;
+    }
 
     buildFilterPartitions(gainsDb, filterSlots_[buildSlot]);
     if (pendingGainsSequence_.load(std::memory_order_acquire) != publishedSequence)
@@ -163,12 +182,20 @@ bool FftEq::rebuildFilter()
     for (;;)
     {
         const auto sequenceBefore = pendingGainsSequence_.load(std::memory_order_acquire);
-        if ((sequenceBefore & 1U) != 0U) continue;
+        if ((sequenceBefore & 1U) != 0U)
+        {
+            continue;
+        }
 
         for (int i = 0; i < eq_core::kNumBands; ++i)
+        {
             gains[i] = pendingGains_[i].load(std::memory_order_relaxed);
+        }
 
-        if (sequenceBefore == pendingGainsSequence_.load(std::memory_order_acquire)) break;
+        if (sequenceBefore == pendingGainsSequence_.load(std::memory_order_acquire))
+        {
+            break;
+        }
     }
 
     buildFilterPartitions(gains, filterSlots_[0]);
@@ -215,7 +242,9 @@ void FftEq::buildFilterPartitions(std::span<const float, eq_core::kNumBands> gai
 
     filterDesignFft_->performRealOnlyInverseTransform(filterDesignWorkBuf_.data());
     for (int sample = 1; sample < kFilterLength / 2; ++sample)
+    {
         filterDesignWorkBuf_[sample] *= 2.0f;
+    }
     std::fill(filterDesignWorkBuf_.begin() + kFilterLength / 2 + 1, filterDesignWorkBuf_.end(), 0.0f);
     filterDesignFft_->performRealOnlyForwardTransform(filterDesignWorkBuf_.data());
 
@@ -290,7 +319,9 @@ void FftEq::processInternalBlock(int channel, float filterMix)
 
     fft_->performRealOnlyInverseTransform(workBuf_.data());
     for (int i = 0; i < bs; ++i)
+    {
         workBuf_[i] += overlap_[channel][i];
+    }
     std::copy(workBuf_.begin() + bs, workBuf_.begin() + fs, overlap_[channel].begin());
 
     for (int i = 0; i < bs; ++i)
@@ -309,7 +340,10 @@ void FftEq::process(juce::AudioBuffer<float>& buffer)
     const int bs = blockSize_;
     const int qs = queueSize();
 
-    if (numChannels == 0) return;
+    if (numChannels == 0)
+    {
+        return;
+    }
 
     int pos = 0;
     while (pos < numSamples)

@@ -9,16 +9,25 @@ ControlBar::ControlBar(eq_core::IEqModel& model, bool graphite) : model_(model)
 {
     panelToggleButton_.setButtonText(graphite ? "Settings" : "Match");
     panelToggleButton_.setTooltip(graphite ? "Open match settings" : "Open / close Match panel");
-    if (graphite) panelToggleButton_.setComponentID("match-settings");
+    if (graphite)
+    {
+        panelToggleButton_.setComponentID("match-settings");
+    }
     panelToggleButton_.onClick = [this]()
     {
-        if (onPanelToggled) onPanelToggled();
+        if (onPanelToggled)
+        {
+            onPanelToggled();
+        }
     };
     addAndMakeVisible(panelToggleButton_);
 
     resetButton_.onClick = [this]()
     {
-        if (onReset) onReset();
+        if (onReset)
+        {
+            onReset();
+        }
     };
     resetButton_.setTooltip("Reset all bands to 0 dB");
     addAndMakeVisible(resetButton_);
@@ -26,7 +35,10 @@ ControlBar::ControlBar(eq_core::IEqModel& model, bool graphite) : model_(model)
     rangeButton_.setButtonText("6 dB");
     rangeButton_.onClick = [this]()
     {
-        if (onRangeToggled) onRangeToggled();
+        if (onRangeToggled)
+        {
+            onRangeToggled();
+        }
     };
     rangeButton_.setTooltip("Toggle 6 / 12 dB correction limit. The display expands to preserve existing gains.");
     addAndMakeVisible(rangeButton_);
@@ -47,7 +59,10 @@ ControlBar::ControlBar(eq_core::IEqModel& model, bool graphite) : model_(model)
             juce::MessageManager::callAsync(
                 [safeThis, b]()
                 {
-                    if (safeThis) safeThis->bypassButton_.setToggleState(b, juce::dontSendNotification);
+                    if (safeThis)
+                    {
+                        safeThis->bypassButton_.setToggleState(b, juce::dontSendNotification);
+                    }
                 });
         });
 }

@@ -17,7 +17,9 @@ namespace gui
 void EqCurveDisplay::updateGains(std::span<const float> gains)
 {
     for (int i = 0; i < eq_core::kNumBands && i < static_cast<int>(gains.size()); ++i)
+    {
         gains_[i] = gains[i];
+    }
     repaint();
 }
 
@@ -37,7 +39,9 @@ void EqCurveDisplay::updateFreqRange(float lowBand, float highBand)
 void EqCurveDisplay::updateSuggestedGains(std::span<const float> gains)
 {
     for (int i = 0; i < eq_core::kNumBands && i < static_cast<int>(gains.size()); ++i)
+    {
         suggestedGains_[i] = gains[i];
+    }
     hasSuggested_ = true;
     repaint();
 }
@@ -51,7 +55,9 @@ void EqCurveDisplay::clearSuggestedGains()
 void EqCurveDisplay::updateRefBands(std::span<const float> bands)
 {
     for (int i = 0; i < eq_core::kNumBands && i < static_cast<int>(bands.size()); ++i)
+    {
         refBands_[i] = bands[i];
+    }
     hasRef_ = true;
     repaint();
 }
@@ -78,9 +84,13 @@ void EqCurveDisplay::setRealtimeSpectrum(eq_core::IRealtimeSpectrum* spectrum)
 {
     spectrum_ = spectrum;
     if (spectrum_ != nullptr)
+    {
         startTimerHz(30);
+    }
     else
+    {
         stopTimer();
+    }
     repaint();
 }
 
@@ -202,7 +212,10 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     {
         juce::Path path;
         int n = static_cast<int>(pts.size());
-        if (n == 0) return path;
+        if (n == 0)
+        {
+            return path;
+        }
         path.startNewSubPath(pts[0]);
         for (int i = 0; i < n - 1; ++i)
         {
@@ -222,10 +235,14 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     {
         std::array<float, eq_core::kNumBands> adjusted = arr;
         for (int i = 0; i < eq_core::kNumBands; ++i)
+        {
             adjusted[i] += 3.0f * std::log2f(eq_core::kIsoFrequencies[i] / 1000.0f);
+        }
         float maxAbs = 0.1f;
         for (float v : adjusted)
+        {
             maxAbs = std::max(maxAbs, std::abs(v));
+        }
         std::vector<juce::Point<float>> pts;
         pts.reserve(eq_core::kNumBands);
         for (int i = 0; i < eq_core::kNumBands; ++i)
@@ -266,13 +283,19 @@ void EqCurveDisplay::paint(juce::Graphics& g)
                 for (int k = 1; k < numBins; ++k)
                 {
                     float freq = k * sr / (2.0f * static_cast<float>(numBins));
-                    if (freq < kSpectrumMinHz || freq > kSpectrumMaxHz) continue;
+                    if (freq < kSpectrumMinHz || freq > kSpectrumMaxHz)
+                    {
+                        continue;
+                    }
 
                     float xNorm = std::log(freq / kSpectrumMinHz) / std::log(kSpectrumMaxHz / kSpectrumMinHz);
                     float x = plotRect.getX() + xNorm * plotRect.getWidth();
 
                     float mag = 20.0f * std::log10(std::max(bins[k], 1e-10f));
-                    if (tiltEnabled_) mag += 3.0f * std::log2f(freq / 1000.0f);
+                    if (tiltEnabled_)
+                    {
+                        mag += 3.0f * std::log2f(freq / 1000.0f);
+                    }
                     float yNorm = juce::jlimit(0.0f, 1.0f, 1.0f - (mag - kSpectrumMinDb) / (-kSpectrumMinDb));
                     float y = gridBounds.getY() + yNorm * gridBounds.getHeight();
 
@@ -319,7 +342,9 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         std::array<float, eq_core::kNumBands> allOnes;
         allOnes.fill(1.0f);
         for (int i = 0; i < eq_core::kNumBands; ++i)
+        {
             perBandScale[i] = strength_ * freqEnv[i];
+        }
 
         auto makePath = [&](const std::array<float, eq_core::kNumBands>& scale) -> juce::Path
         { return catmullRomPath(collectPoints(gains_, scale)); };
