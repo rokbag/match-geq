@@ -1,4 +1,5 @@
 #include "matching_engine/MatchingEngine.hpp"
+#include "matching_engine/ReferenceMatching.hpp"
 
 #include "spectrum_analyzer/SpectrumData.hpp"
 
@@ -45,6 +46,30 @@ TEST(MatchingEngineTest, IdenticalSpectraProduceZeroCorrection)
     {
         EXPECT_NEAR(correction[i], 0.0f, 0.01f) << "band " << i;
     }
+}
+
+TEST(MatchingEngineTest, ReferenceMatchKeepsBassWhenClosestProfilesAlreadyAgree)
+{
+    constexpr int fftSize = 65536;
+    constexpr double sampleRate = 44100.0;
+    constexpr size_t bassBand = 6; // 80 Hz
+    const spectrum_analyzer::SpectrumData target{std::vector<float>(fftSize / 2 + 1, -35.0f), sampleRate, fftSize};
+    auto otherReference = target;
+    setRange(otherReference, 60.0f, 120.0f, -23.0f);
+    auto average = target;
+    setRange(average, 60.0f, 120.0f, -31.0f);
+
+    const auto targetProfile = measureBassProfile(target);
+    const std::array profiles{targetProfile, targetProfile, measureBassProfile(otherReference)};
+    const spectrum_analyzer::StereoSpectrum referenceSpectrum{.power = average, .channels = {}};
+    const spectrum_analyzer::StereoSpectrum targetSpectrum{.power = target, .channels = {}};
+    const auto correction =
+        computeReferenceCorrection(referenceSpectrum, targetSpectrum, profiles, eq_core::MatchMode::StereoPower, {});
+    const auto averagedOnly =
+        computeReferenceCorrection(referenceSpectrum, targetSpectrum, {}, eq_core::MatchMode::StereoPower, {});
+
+    EXPECT_NEAR(correction[bassBand], 0.0f, .01f);
+    EXPECT_GT(averagedOnly[bassBand], 1.0f);
 }
 
 TEST(MatchingEngineTest, GlobalLevelDifferenceProducesZeroCorrection)

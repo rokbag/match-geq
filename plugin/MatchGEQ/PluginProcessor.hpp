@@ -8,7 +8,7 @@
 #include "eq_core/IMatchingStatus.hpp"
 #include "fft_eq/FftEq.hpp"
 #include "file_loader/AudioFileLoader.hpp"
-#include "matching_engine/MatchingEngine.hpp"
+#include "matching_engine/ReferenceMatching.hpp"
 #include "spectrum_analyzer/SpectrumAnalyzer.hpp"
 
 #include <array>
@@ -110,6 +110,7 @@ private:
         std::vector<std::filesystem::path> referenceFiles;
         std::shared_ptr<const StereoSpectrum> capturedSpectrum;
         std::shared_ptr<const StereoSpectrum> refSpectrum;
+        std::vector<matching_engine::BassProfile> referenceBassProfiles;
     };
 
     void queueAnalysis(
@@ -118,10 +119,6 @@ private:
         std::optional<eq_core::MatchNormalization> newNormalization = std::nullopt);
     void runAnalysisWorker(std::stop_token stopToken);
     void processAnalysisJob(AnalysisJob job, std::stop_token stopToken);
-    std::array<float, eq_core::kNumBands> computeCorrection(
-        const StereoSpectrum& reference,
-        const StereoSpectrum& target,
-        const AnalysisJob&) const;
 
     // --- Matching status ---
     class MatchingStatus : public eq_core::IMatchingStatus
@@ -173,7 +170,6 @@ private:
     // vs 10.76 Hz/bin with kFftSize=4096, which is needed for accurate low-freq corrections.
     static constexpr int kAnalysisFftSize = 65536;
     spectrum_analyzer::SpectrumAnalyzer spectrumAnalyzer_{kAnalysisFftSize};
-    matching_engine::MatchingEngine matchingEngine_;
 
     MatchingStatus matchingStatus_;
     std::vector<std::filesystem::path> referenceFiles_;
@@ -181,7 +177,7 @@ private:
     double capturedSampleRate_ = 0.0; // Protected by analysisMutex_; belongs to capturedAudio_.
     std::shared_ptr<const StereoSpectrum> capturedSpectrum_;
     std::shared_ptr<const StereoSpectrum> refSpectrum_;
-    bool referenceAnalysisIncomplete_ = false;
+    std::vector<matching_engine::BassProfile> referenceBassProfiles_;
 
     std::atomic<int> irSize_{fft_eq::FftEq::kDefaultBlockSize};
     std::atomic<int> activeIrSize_{fft_eq::FftEq::kDefaultBlockSize};

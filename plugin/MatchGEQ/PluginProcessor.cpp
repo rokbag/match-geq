@@ -7,7 +7,6 @@
 #include "eq_core/FrequencyTable.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <exception>
 #include <utility>
 
@@ -15,18 +14,6 @@ namespace
 {
 
 constexpr size_t kMaxReferenceFiles = 5;
-
-bool isUsableSpectrum(const spectrum_analyzer::SpectrumData& spectrum)
-{
-    // Silence retains the analyzer's -200 dB floor; incomplete data has no bins.
-    constexpr float noiseFloorDb = -200.0f;
-    return !spectrum.magnitudeDb.empty() &&
-        std::all_of(
-            spectrum.magnitudeDb.begin(),
-            spectrum.magnitudeDb.end(),
-            [](float value) { return std::isfinite(value); }) &&
-        *std::max_element(spectrum.magnitudeDb.begin(), spectrum.magnitudeDb.end()) > noiseFloorDb;
-}
 
 std::vector<std::string> referenceFileNames(const std::vector<std::filesystem::path>& referenceFiles)
 {
@@ -469,6 +456,7 @@ void PluginProcessor::getStateInformation(juce::MemoryBlock& destination)
         state.referenceFiles = referenceFiles_;
         state.capturedSpectrum = capturedSpectrum_;
         state.referenceSpectrum = refSpectrum_;
+        state.referenceBassProfiles = referenceBassProfiles_;
         state.capturedDuration = matchingStatus_.getCapturedDurationSeconds();
         state.correction = matchingStatus_.correctionForRevision(currentAnalysisRevision_);
         state.analysisFailed = matchingStatus_.getState() == eq_core::IMatchingStatus::State::Error;
@@ -513,7 +501,7 @@ void PluginProcessor::setStateInformation(const void* data, int sizeInBytes)
         capturedSpectrum_ = restored->capturedSpectrum;
         capturedSampleRate_ = capturedSpectrum_ ? capturedSpectrum_->power.sampleRate : 0.0;
         refSpectrum_ = restored->referenceSpectrum;
-        referenceAnalysisIncomplete_ = false;
+        referenceBassProfiles_ = restored->referenceBassProfiles;
     }
     using State = eq_core::IMatchingStatus::State;
     const auto state = restored->analysisFailed
@@ -542,6 +530,7 @@ void PluginProcessor::addReferenceFile(const std::filesystem::path& file)
 
         referenceFiles_.push_back(file);
         refSpectrum_.reset();
+        referenceBassProfiles_.clear();
         pendingAnalysis_.reset();
         revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
         names = referenceFileNames(referenceFiles_);
@@ -565,6 +554,7 @@ void PluginProcessor::clearReferenceFiles()
         const std::scoped_lock lock(analysisMutex_);
         referenceFiles_.clear();
         refSpectrum_.reset();
+        referenceBassProfiles_.clear();
         pendingAnalysis_.reset();
         revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
         hasCapture = static_cast<bool>(capturedAudio_ || capturedSpectrum_);
@@ -648,7 +638,8 @@ void PluginProcessor::queueAnalysis(
         job.capturedAudio = capturedAudio_;
         job.referenceFiles = referenceFiles_;
         job.capturedSpectrum = capturedSpectrum_;
-        if (kind != AnalysisKind::References || !referenceAnalysisIncomplete_) job.refSpectrum = refSpectrum_;
+        job.refSpectrum = refSpectrum_;
+        job.referenceBassProfiles = referenceBassProfiles_;
     }
 
     matchingStatus_.beginRevision(job.revision, eq_core::IMatchingStatus::State::Analyzing);
@@ -706,25 +697,30 @@ void PluginProcessor::processAnalysisJob(AnalysisJob job, std::stop_token stopTo
             capturedSpectrum =
                 std::make_shared<const StereoSpectrum>(spectrumAnalyzer_.analyzeStereo(left, right, sampleRate));
         }
-        const bool captureAnalysisFailed = capturedSpectrum && !isUsableSpectrum(capturedSpectrum->power);
+        const bool captureAnalysisFailed =
+            capturedSpectrum && !matching_engine::isUsableSpectrum(capturedSpectrum->power);
         if (captureAnalysisFailed) capturedSpectrum.reset();
 
-        if (isCancelled())
-            return;
+        if (isCancelled()) return;
 
         auto refSpectrum = std::move(job.refSpectrum);
         // A reference-only analysis may precede LEARN at a different sample rate.
         if (refSpectrum && capturedSpectrum &&
             (refSpectrum->power.sampleRate != capturedSpectrum->power.sampleRate ||
              (!refSpectrum->hasChannels() && capturedSpectrum->hasChannels())))
+        {
             refSpectrum.reset();
+            job.referenceBassProfiles.clear();
+        }
         bool referenceAnalysisFailed = false;
         juce::StringArray referenceWarnings;
-        const bool analyzeReferenceFiles = !refSpectrum && !job.referenceFiles.empty();
-        if (analyzeReferenceFiles)
+        if (!job.referenceFiles.empty() &&
+            (job.kind == AnalysisKind::References || !refSpectrum || job.referenceBassProfiles.empty()))
         {
             std::vector<StereoSpectrum> refSpectra;
             refSpectra.reserve(job.referenceFiles.size());
+            std::vector<matching_engine::BassProfile> bassProfiles;
+            bassProfiles.reserve(job.referenceFiles.size());
             const double targetSampleRate = job.sampleRate > 0.0 ? job.sampleRate : 44100.0;
             for (const auto& path : job.referenceFiles)
             {
@@ -749,17 +745,18 @@ void PluginProcessor::processAnalysisJob(AnalysisJob job, std::stop_token stopTo
                 }
                 auto spectrum =
                     spectrumAnalyzer_.analyzeStereo(loaded.channels[0], loaded.channels[1], loaded.sampleRate);
-                if (!isUsableSpectrum(spectrum.power))
+                if (!matching_engine::isUsableSpectrum(spectrum.power))
                 {
                     referenceWarnings.add(filename + " - silent or invalid audio");
                     continue;
                 }
+                bassProfiles.push_back(matching_engine::measureBassProfile(spectrum.power));
                 refSpectra.push_back(std::move(spectrum));
             }
 
             if (refSpectra.empty())
             {
-                referenceAnalysisFailed = true;
+                referenceAnalysisFailed = !refSpectrum;
             }
             else
             {
@@ -767,7 +764,10 @@ void PluginProcessor::processAnalysisJob(AnalysisJob job, std::stop_token stopTo
                 if (average.power.magnitudeDb.empty() || !average.hasChannels())
                     referenceAnalysisFailed = true;
                 else
+                {
                     refSpectrum = std::make_shared<const StereoSpectrum>(std::move(average));
+                    job.referenceBassProfiles = std::move(bassProfiles);
+                }
             }
         }
 
@@ -780,7 +780,13 @@ void PluginProcessor::processAnalysisJob(AnalysisJob job, std::stop_token stopTo
         std::optional<std::array<float, eq_core::kNumBands>> correction;
         if (!captureAnalysisFailed && !referenceAnalysisFailed && capturedSpectrum && refSpectrum &&
             capturedSpectrum->hasChannels() && refSpectrum->hasChannels())
-            correction = computeCorrection(*refSpectrum, *capturedSpectrum, job);
+        {
+            const matching_engine::MatchingEngine::Config config{
+                .maxCorrectionDb = job.maxCorrectionDb,
+                .useSpectralRms = job.normalization == eq_core::MatchNormalization::SpectralRms};
+            correction = matching_engine::computeReferenceCorrection(
+                *refSpectrum, *capturedSpectrum, job.referenceBassProfiles, job.matchMode, config);
+        }
 
         const auto refBands = refSpectrum ? spectrumBands(refSpectrum->power) : std::nullopt;
         auto state = eq_core::IMatchingStatus::State::Idle;
@@ -797,7 +803,7 @@ void PluginProcessor::processAnalysisJob(AnalysisJob job, std::stop_token stopTo
                 return;
             capturedSpectrum_ = std::move(capturedSpectrum);
             refSpectrum_ = std::move(refSpectrum);
-            if (analyzeReferenceFiles) referenceAnalysisIncomplete_ = !referenceWarnings.isEmpty();
+            referenceBassProfiles_ = std::move(job.referenceBassProfiles);
         }
 
         matchingStatus_.publishAnalysis(job.revision, state, correction, refBands, std::move(referenceWarnings));
@@ -823,27 +829,6 @@ void PluginProcessor::processAnalysisJob(AnalysisJob job, std::stop_token stopTo
 void PluginProcessor::analyzeCapture()
 {
     queueAnalysis(AnalysisKind::Capture);
-}
-
-std::array<float, eq_core::kNumBands> PluginProcessor::computeCorrection(
-    const StereoSpectrum& reference,
-    const StereoSpectrum& target,
-    const AnalysisJob& job) const
-{
-    const matching_engine::MatchingEngine::Config config{
-        .maxCorrectionDb = job.maxCorrectionDb,
-        .useSpectralRms = job.normalization == eq_core::MatchNormalization::SpectralRms};
-    const auto usableChannels = [](const StereoSpectrum& spectrum)
-    { return std::all_of(spectrum.channels.begin(), spectrum.channels.end(), isUsableSpectrum); };
-    // A silent channel has no spectral shape to match; use combined power for that case.
-    if (job.matchMode != eq_core::MatchMode::AverageLR || !usableChannels(reference) || !usableChannels(target))
-        return matchingEngine_.computeCorrection(reference.power, target.power, config);
-
-    auto left = matchingEngine_.computeCorrection(reference.channels[0], target.channels[0], config);
-    const auto right = matchingEngine_.computeCorrection(reference.channels[1], target.channels[1], config);
-    for (size_t band = 0; band < left.size(); ++band)
-        left[band] = 0.5f * (left[band] + right[band]);
-    return left;
 }
 
 void PluginProcessor::analyzeReferences()
@@ -922,6 +907,7 @@ void PluginProcessor::removeReferenceFile(int index)
 
         referenceFiles_.erase(referenceFiles_.begin() + index);
         refSpectrum_.reset();
+        referenceBassProfiles_.clear();
         pendingAnalysis_.reset();
         revision = currentAnalysisRevision_ = ++nextAnalysisRevision_;
         names = referenceFileNames(referenceFiles_);

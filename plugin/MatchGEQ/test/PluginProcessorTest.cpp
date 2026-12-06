@@ -928,14 +928,25 @@ TEST_F(PluginProcessorTest, LegacyStateMigratesWithoutEditor)
     EXPECT_FLOAT_EQ(processor->getMaxCorrectionDb(), 12.0f);
 }
 
-TEST_F(PluginProcessorTest, SavedMatchingCanBeReusedWhenReferenceFileIsMissing)
+TEST_F(PluginProcessorTest, SavedMatchingCanBeReusedWhenReferenceFilesAreMissing)
 {
     juce::MemoryBlock saved;
     std::array<float, 31> correction;
     {
         const auto reference = makeTemporaryWav();
+        const auto secondReference = makeTemporaryWav();
+        const auto thirdReference = makeTemporaryWav();
         writeReference(reference.getFile());
         processor->addReferenceFile(reference.getFile().getFullPathName().toStdString());
+        juce::AudioBuffer<float> audio(1, 65536);
+        for (const auto* file : {&secondReference, &thirdReference})
+        {
+            const double frequency = file == &secondReference ? 85.0 : 175.0;
+            for (int i = 0; i < audio.getNumSamples(); ++i)
+                audio.setSample(0, i, 0.3f * std::sin(2.0 * std::numbers::pi * frequency * i / kSampleRate));
+            ASSERT_TRUE(writeTestWav(file->getFile(), audio));
+            processor->addReferenceFile(file->getFile().getFullPathName().toStdString());
+        }
         capture(65536);
         ASSERT_TRUE(waitForAnalysis());
         ASSERT_EQ(processor->getMatchingStatus().getState(), eq_core::IMatchingStatus::State::Ready);
@@ -948,7 +959,7 @@ TEST_F(PluginProcessorTest, SavedMatchingCanBeReusedWhenReferenceFileIsMissing)
     ASSERT_EQ(processor->getMatchingStatus().getState(), eq_core::IMatchingStatus::State::Ready);
     EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), correction);
     EXPECT_TRUE(processor->getMatchingStatus().hasRefSpectrum());
-    EXPECT_EQ(processor->getMatchingStatus().getReferenceFileCount(), 1);
+    EXPECT_EQ(processor->getMatchingStatus().getReferenceFileCount(), 3);
     processor->analyzeReferences();
     ASSERT_TRUE(waitForAnalysis());
     EXPECT_EQ(processor->getMatchingStatus().getState(), eq_core::IMatchingStatus::State::Ready);
@@ -1418,6 +1429,44 @@ TEST_F(PluginProcessorTest, AnalyzeUsesValidReferencesAfterShortAndUnreadableFil
     EXPECT_EQ(processor->getMatchingStatus().getState(), State::Ready);
     EXPECT_TRUE(processor->getMatchingStatus().hasRefSpectrum());
     EXPECT_EQ(processor->getMatchingStatus().getLastCorrection(), expected);
+}
+
+TEST_F(PluginProcessorTest, AnalyzeIncludesRecoveredReferenceAfterStateRestore)
+{
+    using State = eq_core::IMatchingStatus::State;
+    const auto valid = makeTemporaryWav();
+    const auto missing = makeTemporaryWav();
+    writeReference(valid.getFile());
+    processor->addReferenceFile(valid.getFile().getFullPathName().toStdString());
+    processor->addReferenceFile(missing.getFile().getFullPathName().toStdString());
+    capture(65536);
+    ASSERT_TRUE(waitForAnalysis());
+    ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    const auto partialCurve = processor->getMatchingStatus().getLastCorrection();
+
+    juce::MemoryBlock saved;
+    processor->getStateInformation(saved);
+    processor = std::make_unique<PluginProcessor>();
+    processor->prepareToPlay(kSampleRate, 64);
+    processor->setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    juce::AudioBuffer<float> repairedAudio(1, 65536);
+    for (int i = 0; i < repairedAudio.getNumSamples(); ++i)
+        repairedAudio.setSample(0, i, 0.5f * std::sin(2.0 * std::numbers::pi * 750.0 * i / kSampleRate));
+    ASSERT_TRUE(writeTestWav(missing.getFile(), repairedAudio));
+
+    processor->analyzeReferences();
+    ASSERT_TRUE(waitForAnalysis());
+    ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    const auto restoredCurve = processor->getMatchingStatus().getLastCorrection();
+    processor->removeReferenceFile(1);
+    processor->addReferenceFile(missing.getFile().getFullPathName().toStdString());
+    processor->analyzeReferences();
+    ASSERT_TRUE(waitForAnalysis());
+    ASSERT_EQ(processor->getMatchingStatus().getState(), State::Ready);
+    const auto freshCurve = processor->getMatchingStatus().getLastCorrection();
+
+    ASSERT_NE(partialCurve, freshCurve);
+    EXPECT_EQ(restoredCurve, freshCurve);
 }
 
 TEST_F(PluginProcessorTest, ReferenceAndLimitChangesPreserveLearningState)

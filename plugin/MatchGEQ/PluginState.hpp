@@ -2,6 +2,7 @@
 
 #include "HostParameterModel.hpp"
 #include "eq_core/IMatchingController.hpp"
+#include "matching_engine/ReferenceMatching.hpp"
 #include "spectrum_analyzer/SpectrumData.hpp"
 
 #include <filesystem>
@@ -24,6 +25,7 @@ struct PluginState
     std::vector<std::filesystem::path> referenceFiles;
     std::shared_ptr<const spectrum_analyzer::StereoSpectrum> capturedSpectrum;
     std::shared_ptr<const spectrum_analyzer::StereoSpectrum> referenceSpectrum;
+    std::vector<matching_engine::BassProfile> referenceBassProfiles;
     std::optional<std::array<float, eq_core::kNumBands>> correction;
 };
 

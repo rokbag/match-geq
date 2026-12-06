@@ -9,6 +9,7 @@ namespace
 constexpr int kSchemaVersion = 2;
 constexpr int kAnalysisFftSize = 65536;
 constexpr int kSpectrumBins = kAnalysisFftSize / 2 + 1;
+constexpr std::array bassProfileAttributes{"subBassDb", "lowBassDb", "upperBassDb"};
 
 std::optional<double> number(
     const juce::XmlElement& xml,
@@ -123,6 +124,15 @@ std::unique_ptr<juce::XmlElement> serializeState(const PluginState& state)
     }
     writeSpectrum(*workflow, "CaptureSpectrum", state.capturedSpectrum);
     writeSpectrum(*workflow, "ReferenceSpectrum", state.referenceSpectrum);
+    if (auto* reference = workflow->getChildByName("ReferenceSpectrum"))
+    {
+        for (const auto& profile : state.referenceBassProfiles)
+        {
+            auto* bass = reference->createNewChildElement("BassProfile");
+            for (size_t band = 0; band < profile.size(); ++band)
+                bass->setAttribute(bassProfileAttributes[band], profile[band]);
+        }
+    }
     if (state.correction)
         workflow->createNewChildElement("Correction")->setAttribute("gains", encodeFloats(*state.correction));
     return xml;
@@ -201,6 +211,21 @@ std::optional<PluginState> parseState(const juce::XmlElement& xml)
             auto& destination = child->hasTagName("CaptureSpectrum") ? state.capturedSpectrum : state.referenceSpectrum;
             if (destination) return std::nullopt;
             destination = std::make_shared<const spectrum_analyzer::StereoSpectrum>(std::move(*spectrum));
+            if (child->hasTagName("ReferenceSpectrum"))
+            {
+                for (const auto* bass : child->getChildWithTagNameIterator("BassProfile"))
+                {
+                    if (state.referenceBassProfiles.size() >= 5) return std::nullopt;
+                    std::array<double, 3> profile{};
+                    for (size_t band = 0; band < profile.size(); ++band)
+                    {
+                        const auto value = number(*bass, bassProfileAttributes[band], 0, -1000, 1000, true);
+                        if (!value) return std::nullopt;
+                        profile[band] = *value;
+                    }
+                    state.referenceBassProfiles.push_back(profile);
+                }
+            }
         }
         else if (child->hasTagName("Correction"))
         {
@@ -217,6 +242,7 @@ std::optional<PluginState> parseState(const juce::XmlElement& xml)
             return std::nullopt;
     }
     if (state.referenceSpectrum && state.referenceFiles.empty()) return std::nullopt;
+    if (state.referenceBassProfiles.size() > state.referenceFiles.size()) return std::nullopt;
     if (state.capturedSpectrum && state.referenceSpectrum &&
         state.capturedSpectrum->power.sampleRate != state.referenceSpectrum->power.sampleRate)
         return std::nullopt;
