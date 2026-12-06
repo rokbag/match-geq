@@ -9,7 +9,7 @@ using namespace audio_capture;
 
 class AudioCaptureTest : public ::testing::Test
 {
-  protected:
+protected:
     AudioCapture capture;
 
     void SetUp() override { capture.prepare(44100.0, 5); }

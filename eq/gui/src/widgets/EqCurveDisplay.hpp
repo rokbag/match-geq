@@ -1,8 +1,8 @@
 #pragma once
 
 #include "eq_core/BandParameters.hpp"
-#include "eq_core/IRealtimeSpectrum.hpp"
 #include "eq_core/FreqEnvelope.hpp"
+#include "eq_core/IRealtimeSpectrum.hpp"
 
 #include <array>
 #include <juce_gui_basics/juce_gui_basics.h>

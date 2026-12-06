@@ -9,14 +9,14 @@ namespace file_loader
 
 class AudioFileLoader
 {
-  public:
+public:
     struct LoadedAudio
     {
         std::vector<float> samples; // mono (L+R)/2
         double sampleRate = 0.0;
     };
 
-    LoadedAudio load(const juce::File &file, double targetSampleRate) const;
+    LoadedAudio load(const juce::File& file, double targetSampleRate) const;
     struct LoadedStereo
     {
         std::array<std::vector<float>, 2> channels;
@@ -24,7 +24,7 @@ class AudioFileLoader
     };
 
     LoadedStereo loadStereo(const juce::File& file, double targetSampleRate) const;
-    static bool isSupported(const juce::File &file);
+    static bool isSupported(const juce::File& file);
 };
 
 } // namespace file_loader

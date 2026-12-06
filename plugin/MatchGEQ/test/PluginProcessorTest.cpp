@@ -1575,13 +1575,8 @@ TEST_F(PluginProcessorTest, CapturesVariableBlocksLargerThanPreparedSize)
     }
 
     const float expectedDuration = static_cast<float>(capturedSamples / kSampleRate);
-    EXPECT_NE(
-        processor->getMatchingStatus().getState(),
-        eq_core::IMatchingStatus::State::Error);
-    EXPECT_NEAR(
-        processor->getMatchingStatus().getCapturedDurationSeconds(),
-        expectedDuration,
-        1.0e-6f);
+    EXPECT_NE(processor->getMatchingStatus().getState(), eq_core::IMatchingStatus::State::Error);
+    EXPECT_NEAR(processor->getMatchingStatus().getCapturedDurationSeconds(), expectedDuration, 1.0e-6f);
 }
 
 TEST_F(PluginProcessorTest, CapturesMonoInput)
@@ -1610,12 +1605,9 @@ TEST_F(PluginProcessorTest, EqBypassHasSameLatencyAsActiveProcessing)
         const auto activeResult = processImpulseAndFindPeak(activeProcessor, false);
         const auto bypassedResult = processImpulseAndFindPeak(bypassedProcessor, true);
 
-        EXPECT_EQ(activeResult.peakPosition, activeProcessor.getLatencySamples())
-            << "IR size " << irSize;
-        EXPECT_EQ(bypassedResult.peakPosition, bypassedProcessor.getLatencySamples())
-            << "IR size " << irSize;
-        EXPECT_EQ(activeResult.peakPosition, bypassedResult.peakPosition)
-            << "IR size " << irSize;
+        EXPECT_EQ(activeResult.peakPosition, activeProcessor.getLatencySamples()) << "IR size " << irSize;
+        EXPECT_EQ(bypassedResult.peakPosition, bypassedProcessor.getLatencySamples()) << "IR size " << irSize;
+        EXPECT_EQ(activeResult.peakPosition, bypassedResult.peakPosition) << "IR size " << irSize;
         EXPECT_EQ(activeProcessor.getLatencySamples(), irSize);
         EXPECT_EQ(bypassedProcessor.getLatencySamples(), irSize);
     }
@@ -1629,13 +1621,9 @@ TEST_F(PluginProcessorTest, HostBypassHasReportedLatency)
         hostBypassedProcessor.setIrSize(irSize);
         hostBypassedProcessor.prepareToPlay(kSampleRate, 128);
 
-        const auto bypassedResult =
-            processImpulseAndFindPeak(hostBypassedProcessor, false, true);
+        const auto bypassedResult = processImpulseAndFindPeak(hostBypassedProcessor, false, true);
 
-        EXPECT_EQ(
-            bypassedResult.peakPosition,
-            hostBypassedProcessor.getLatencySamples())
-            << "IR size " << irSize;
+        EXPECT_EQ(bypassedResult.peakPosition, hostBypassedProcessor.getLatencySamples()) << "IR size " << irSize;
         EXPECT_EQ(hostBypassedProcessor.getLatencySamples(), irSize);
     }
 }
@@ -1648,14 +1636,12 @@ TEST_F(PluginProcessorTest, OutputGainRemainsActiveDuringBypass)
     PluginProcessor eqBypassedProcessor;
     eqBypassedProcessor.getOutputGainParam() = outputGainDb;
     eqBypassedProcessor.prepareToPlay(kSampleRate, 128);
-    const auto eqBypassedResult =
-        processImpulseAndFindPeak(eqBypassedProcessor, true);
+    const auto eqBypassedResult = processImpulseAndFindPeak(eqBypassedProcessor, true);
 
     PluginProcessor hostBypassedProcessor;
     hostBypassedProcessor.getOutputGainParam() = outputGainDb;
     hostBypassedProcessor.prepareToPlay(kSampleRate, 128);
-    const auto hostBypassedResult =
-        processImpulseAndFindPeak(hostBypassedProcessor, false, true);
+    const auto hostBypassedResult = processImpulseAndFindPeak(hostBypassedProcessor, false, true);
 
     EXPECT_NEAR(eqBypassedResult.peakMagnitude, expectedGain, 1.0e-5f);
     EXPECT_NEAR(hostBypassedResult.peakMagnitude, expectedGain, 1.0e-5f);
@@ -1682,10 +1668,8 @@ TEST_F(PluginProcessorTest, EqBypassKeepsWetProcessingCurrent)
 
     for (int position = 0; position < totalSamples; position += hostBlockSize)
     {
-        if (position == bypassStart)
-            toggledProcessor.getEqModel().setBypassed(true);
-        if (position == bypassEnd)
-            toggledProcessor.getEqModel().setBypassed(false);
+        if (position == bypassStart) toggledProcessor.getEqModel().setBypassed(true);
+        if (position == bypassEnd) toggledProcessor.getEqModel().setBypassed(false);
 
         juce::AudioBuffer<float> activeBuffer(2, hostBlockSize);
         juce::AudioBuffer<float> toggledBuffer(2, hostBlockSize);
@@ -1694,8 +1678,8 @@ TEST_F(PluginProcessorTest, EqBypassKeepsWetProcessingCurrent)
             for (int i = 0; i < hostBlockSize; ++i)
             {
                 const float sample = std::sin(
-                    2.0f * std::numbers::pi_v<float> * 1000.0f
-                    * static_cast<float>(position + i) / static_cast<float>(kSampleRate));
+                    2.0f * std::numbers::pi_v<float> * 1000.0f * static_cast<float>(position + i) /
+                    static_cast<float>(kSampleRate));
                 activeBuffer.setSample(channel, i, sample);
                 toggledBuffer.setSample(channel, i, sample);
             }
@@ -1715,8 +1699,7 @@ TEST_F(PluginProcessorTest, EqBypassKeepsWetProcessingCurrent)
             for (int i = 0; i < hostBlockSize; ++i)
             {
                 maxErrorAfterReturn = std::max(
-                    maxErrorAfterReturn,
-                    std::abs(activeBuffer.getSample(0, i) - toggledBuffer.getSample(0, i)));
+                    maxErrorAfterReturn, std::abs(activeBuffer.getSample(0, i) - toggledBuffer.getSample(0, i)));
             }
         }
     }
@@ -1738,9 +1721,7 @@ TEST_F(PluginProcessorTest, ClearRejectsInFlightCaptureAnalysis)
     processor->clearCapture();
     processor.reset();
 
-    EXPECT_EQ(
-        lastState->load(std::memory_order_acquire),
-        eq_core::IMatchingStatus::State::Idle);
+    EXPECT_EQ(lastState->load(std::memory_order_acquire), eq_core::IMatchingStatus::State::Idle);
 }
 
 TEST_F(PluginProcessorTest, DestroyDuringCaptureAnalysisIsSafe)

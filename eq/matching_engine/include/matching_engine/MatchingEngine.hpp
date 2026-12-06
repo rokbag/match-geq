@@ -9,7 +9,7 @@ namespace matching_engine
 
 class MatchingEngine
 {
-  public:
+public:
     struct Config
     {
         float maxCorrectionDb = 6.0f;
@@ -17,9 +17,10 @@ class MatchingEngine
         bool useSpectralRms = false;
     };
 
-    std::array<float, 31> computeCorrection(const spectrum_analyzer::SpectrumData &reference,
-                                            const spectrum_analyzer::SpectrumData &target,
-                                            const Config &config) const;
+    std::array<float, 31> computeCorrection(
+        const spectrum_analyzer::SpectrumData& reference,
+        const spectrum_analyzer::SpectrumData& target,
+        const Config& config) const;
 };
 
 } // namespace matching_engine

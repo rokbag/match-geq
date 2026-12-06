@@ -15,12 +15,10 @@ void EqModel::endGesture(int) {}
 
 void EqModel::setBandGain(int bandIndex, float gainDb, SubscriberId excludeSubscriber)
 {
-    if (bandIndex < 0 || bandIndex >= kNumBands)
-        return;
+    if (bandIndex < 0 || bandIndex >= kNumBands) return;
 
     float quantized = quantizeGain(gainDb);
-    if (gains_[bandIndex] == quantized)
-        return;
+    if (gains_[bandIndex] == quantized) return;
 
     gains_[bandIndex] = quantized;
 
@@ -29,8 +27,7 @@ void EqModel::setBandGain(int bandIndex, float gainDb, SubscriberId excludeSubsc
 
 float EqModel::getBandGain(int bandIndex) const
 {
-    if (bandIndex < 0 || bandIndex >= kNumBands)
-        return 0.0f;
+    if (bandIndex < 0 || bandIndex >= kNumBands) return 0.0f;
     return gains_[bandIndex];
 }
 
@@ -47,8 +44,7 @@ void EqModel::setAllBandGains(std::span<const float> gains, SubscriberId exclude
 void EqModel::setStrength(float strength)
 {
     float clamped = std::clamp(strength, 0.0f, 1.0f);
-    if (strength_ == clamped)
-        return;
+    if (strength_ == clamped) return;
     strength_ = clamped;
 
     strengthCallbacks_.notify(NoSubscriber, clamped);
@@ -62,8 +58,7 @@ float EqModel::getStrength() const
 void EqModel::setFreqLow(float band)
 {
     float clamped = std::clamp(band, 0.0f, static_cast<float>(kNumBands - 1));
-    if (freqLowBand_ == clamped)
-        return;
+    if (freqLowBand_ == clamped) return;
     freqLowBand_ = clamped;
     freqRangeCallbacks_.notify(NoSubscriber, freqLowBand_, freqHighBand_);
 }
@@ -76,8 +71,7 @@ float EqModel::getFreqLow() const
 void EqModel::setFreqHigh(float band)
 {
     float clamped = std::clamp(band, 0.0f, static_cast<float>(kNumBands - 1));
-    if (freqHighBand_ == clamped)
-        return;
+    if (freqHighBand_ == clamped) return;
     freqHighBand_ = clamped;
     freqRangeCallbacks_.notify(NoSubscriber, freqLowBand_, freqHighBand_);
 }
@@ -89,8 +83,7 @@ float EqModel::getFreqHigh() const
 
 void EqModel::setBypassed(bool bypassed)
 {
-    if (bypassed_ == bypassed)
-        return;
+    if (bypassed_ == bypassed) return;
     bypassed_ = bypassed;
 
     bypassCallbacks_.notify(NoSubscriber, bypassed);

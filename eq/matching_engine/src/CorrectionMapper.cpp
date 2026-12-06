@@ -23,19 +23,20 @@ CorrectionMapper::CorrectionMapper(int fftSize, double sampleRate)
         float upperEdge = fc * ratio;
 
         bandMappings_[b].startBin = std::max(0, static_cast<int>(std::ceil(lowerEdge / binWidth)));
-        bandMappings_[b].endBin =
-            std::min(numBins, static_cast<int>(std::floor(upperEdge / binWidth)) + 1);
+        bandMappings_[b].endBin = std::min(numBins, static_cast<int>(std::floor(upperEdge / binWidth)) + 1);
     }
 }
 
-std::array<float, 31> CorrectionMapper::mapToBands(std::span<const float> dBPerBin,
-                                                   float maxCorrectionDb, float strength) const
+std::array<float, 31> CorrectionMapper::mapToBands(
+    std::span<const float> dBPerBin,
+    float maxCorrectionDb,
+    float strength) const
 {
     std::array<float, 31> result{};
 
     for (int b = 0; b < 31; ++b)
     {
-        const auto &mapping = bandMappings_[b];
+        const auto& mapping = bandMappings_[b];
         if (mapping.startBin >= mapping.endBin)
         {
             result[b] = 0.0f;
@@ -44,8 +45,7 @@ std::array<float, 31> CorrectionMapper::mapToBands(std::span<const float> dBPerB
 
         float sum = 0.0f;
         int count = 0;
-        for (int i = mapping.startBin; i < mapping.endBin && i < static_cast<int>(dBPerBin.size());
-             ++i)
+        for (int i = mapping.startBin; i < mapping.endBin && i < static_cast<int>(dBPerBin.size()); ++i)
         {
             sum += dBPerBin[i];
             ++count;

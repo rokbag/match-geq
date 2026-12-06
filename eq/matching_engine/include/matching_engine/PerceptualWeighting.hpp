@@ -8,12 +8,12 @@ namespace matching_engine
 
 class PerceptualWeighting
 {
-  public:
+public:
     PerceptualWeighting(int fftSize, double sampleRate);
 
     void apply(std::span<float> dBPerBin) const;
 
-  private:
+private:
     std::vector<float> weights_;
 };
 

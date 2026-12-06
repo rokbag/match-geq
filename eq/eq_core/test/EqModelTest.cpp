@@ -7,7 +7,7 @@ using namespace eq_core;
 
 class EqModelTest : public ::testing::Test
 {
-  protected:
+protected:
     EqModel model;
 };
 

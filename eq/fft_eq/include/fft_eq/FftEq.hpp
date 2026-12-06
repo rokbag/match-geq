@@ -46,9 +46,7 @@ public:
 
 private:
     bool rebuildFilter();
-    void buildFilterPartitions(
-        std::span<const float, eq_core::kNumBands> gainsDb,
-        std::vector<float>& destination);
+    void buildFilterPartitions(std::span<const float, eq_core::kNumBands> gainsDb, std::vector<float>& destination);
     void processInternalBlock(int channel, float filterMix);
     void allocateBuffers();
 

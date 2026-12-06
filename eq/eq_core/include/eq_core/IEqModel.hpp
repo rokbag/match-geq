@@ -11,7 +11,7 @@ namespace eq_core
 
 class IEqModel
 {
-  public:
+public:
     using BandCallback = std::function<void(int bandIndex, float gainDb)>;
     using AllBandsCallback = std::function<void(std::span<const float> gains)>;
     using StrengthCallback = std::function<void(float strength)>;
@@ -28,11 +28,9 @@ class IEqModel
     virtual ~IEqModel() = default;
     virtual std::size_t subscriberCount() const = 0;
 
-    virtual void setBandGain(int bandIndex, float gainDb,
-                             SubscriberId excludeSubscriber = NoSubscriber) = 0;
+    virtual void setBandGain(int bandIndex, float gainDb, SubscriberId excludeSubscriber = NoSubscriber) = 0;
     virtual float getBandGain(int bandIndex) const = 0;
-    virtual void setAllBandGains(std::span<const float> gains,
-                                 SubscriberId excludeSubscriber = NoSubscriber) = 0;
+    virtual void setAllBandGains(std::span<const float> gains, SubscriberId excludeSubscriber = NoSubscriber) = 0;
 
     virtual void setStrength(float strength) = 0;
     virtual float getStrength() const = 0;

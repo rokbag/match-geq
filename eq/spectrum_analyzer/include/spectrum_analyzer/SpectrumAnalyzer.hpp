@@ -9,7 +9,7 @@ namespace spectrum_analyzer
 
 class SpectrumAnalyzer
 {
-  public:
+public:
     explicit SpectrumAnalyzer(int fftSize = 4096);
 
     void setFftSize(int fftSize);

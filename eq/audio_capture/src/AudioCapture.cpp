@@ -41,7 +41,7 @@ bool AudioCapture::isCapturing() const
     return capturing_.load();
 }
 
-void AudioCapture::writeSamples(const float *data, int numSamples)
+void AudioCapture::writeSamples(const float* data, int numSamples)
 {
     writeSamples(data, data, numSamples);
 }
@@ -53,8 +53,7 @@ void AudioCapture::writeSamples(const float* left, const float* right, int numSa
     activeWriters_.fetch_add(1, std::memory_order_seq_cst);
     const auto finishWrite = [this]()
     {
-        if (activeWriters_.fetch_sub(1, std::memory_order_release) == 1)
-            activeWriters_.notify_all();
+        if (activeWriters_.fetch_sub(1, std::memory_order_release) == 1) activeWriters_.notify_all();
     };
 
     if (!capturing_.load(std::memory_order_seq_cst))
@@ -92,8 +91,7 @@ std::array<std::span<const float>, 2> AudioCapture::getCapturedStereo() const
 float AudioCapture::getCapturedDurationSeconds() const
 {
     const auto sampleRate = sampleRate_.load(std::memory_order_acquire);
-    if (sampleRate <= 0.0)
-        return 0.0f;
+    if (sampleRate <= 0.0) return 0.0f;
     return static_cast<float>(writePosition_.load()) / static_cast<float>(sampleRate);
 }
 

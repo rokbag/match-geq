@@ -8,13 +8,13 @@ namespace convolver
 
 class Convolver
 {
-  public:
+public:
     void prepare(double sampleRate, int samplesPerBlock);
-    void process(juce::AudioBuffer<float> &buffer);
-    void loadIr(std::vector<float> &&newIr);
+    void process(juce::AudioBuffer<float>& buffer);
+    void loadIr(std::vector<float>&& newIr);
     void reset();
 
-  private:
+private:
     juce::dsp::Convolution convolution_;
     juce::dsp::ProcessSpec spec_{};
     double sampleRate_ = 0.0;

@@ -30,7 +30,9 @@ static std::vector<float> processSignal(FftEq& eq, const std::vector<float>& inp
 }
 
 static std::vector<float> processSignal(
-    FftEq& eq, const std::vector<float>& input, std::span<const int> hostBufferSizes)
+    FftEq& eq,
+    const std::vector<float>& input,
+    std::span<const int> hostBufferSizes)
 {
     std::vector<float> output(input.size());
     int bufferIndex = 0;
@@ -65,13 +67,11 @@ static float magnitudeDbAt(
     float frequency)
 {
     std::complex<double> response;
-    const double radiansPerSample =
-        -2.0 * std::numbers::pi * static_cast<double>(frequency) / sampleRate;
+    const double radiansPerSample = -2.0 * std::numbers::pi * static_cast<double>(frequency) / sampleRate;
     for (int i = responseStart; i < static_cast<int>(impulseResponse.size()); ++i)
     {
         const double phase = radiansPerSample * static_cast<double>(i - responseStart);
-        response += static_cast<double>(impulseResponse[i])
-                  * std::complex<double>(std::cos(phase), std::sin(phase));
+        response += static_cast<double>(impulseResponse[i]) * std::complex<double>(std::cos(phase), std::sin(phase));
     }
     return static_cast<float>(20.0 * std::log10(std::max(std::abs(response), 1.0e-12)));
 }
@@ -252,8 +252,7 @@ TEST(FftEqTest, ImpulseResponseIsIndependentOfPositionWithinBlock)
             for (int i = shift; i < signalLength; ++i)
                 maxError = std::max(maxError, std::abs(shifted[i] - unshifted[i - shift]));
 
-            EXPECT_LE(maxError, 1.0e-5f)
-                << "sample rate " << sampleRate << ", internal block size " << blockSize;
+            EXPECT_LE(maxError, 1.0e-5f) << "sample rate " << sampleRate << ", internal block size " << blockSize;
         }
     }
 }
@@ -290,8 +289,7 @@ TEST(FftEqTest, BlockProcessingMatchesLinearConvolutionWithImpulseResponse)
         const double sweepFrequency = 30.0 + 18000.0 * static_cast<double>(i) / inputLength;
         chirpPhase += 2.0 * std::numbers::pi * sweepFrequency / 44100.0;
         noiseState = noiseState * 1664525U + 1013904223U;
-        const float noise =
-            static_cast<float>(static_cast<double>(noiseState) / 4294967295.0 - 0.5);
+        const float noise = static_cast<float>(static_cast<double>(noiseState) / 4294967295.0 - 0.5);
         input[i] = 0.35f * static_cast<float>(std::sin(chirpPhase)) + 0.1f * noise;
     }
     const auto actual = run(input);
@@ -302,8 +300,7 @@ TEST(FftEqTest, BlockProcessingMatchesLinearConvolutionWithImpulseResponse)
         double sample = 0.0;
         const int lastInputIndex = std::min(outputIndex, inputLength - 1);
         for (int inputIndex = 0; inputIndex <= lastInputIndex; ++inputIndex)
-            sample += static_cast<double>(input[inputIndex])
-                    * impulseResponse[outputIndex - inputIndex];
+            sample += static_cast<double>(input[inputIndex]) * impulseResponse[outputIndex - inputIndex];
         expected[outputIndex] = static_cast<float>(sample);
     }
 
@@ -339,11 +336,8 @@ TEST(FftEqTest, EveryIsoBandMeetsCenterFrequencyGainAcrossQualityModes)
             int worstBand = 0;
             for (int band = 0; band < eq_core::kNumBands; ++band)
             {
-                const float measuredGainDb = magnitudeDbAt(
-                    output,
-                    blockSize,
-                    sampleRate,
-                    eq_core::kIsoFrequencies[band]);
+                const float measuredGainDb =
+                    magnitudeDbAt(output, blockSize, sampleRate, eq_core::kIsoFrequencies[band]);
                 const float errorDb = std::abs(measuredGainDb - gains[band]);
                 if (errorDb > worstErrorDb)
                 {
@@ -352,9 +346,8 @@ TEST(FftEqTest, EveryIsoBandMeetsCenterFrequencyGainAcrossQualityModes)
                 }
             }
 
-            EXPECT_LE(worstErrorDb, toleranceDb)
-                << "sample rate " << sampleRate << ", internal block " << blockSize
-                << ", worst band " << eq_core::kIsoFrequencies[worstBand] << " Hz";
+            EXPECT_LE(worstErrorDb, toleranceDb) << "sample rate " << sampleRate << ", internal block " << blockSize
+                                                 << ", worst band " << eq_core::kIsoFrequencies[worstBand] << " Hz";
         }
     }
 }
@@ -446,9 +439,10 @@ TEST(FftEqTest, SteadyStateNoClicksExtremeComb)
 
 // Integration test: mirrors PluginProcessor setup and processBlock exactly.
 // Exercises EqModel → callback → FftEq::setGains → FftEq::process → applyGain.
-static void runProcessBlockIntegration(std::array<float, eq_core::kNumBands> modelGains,
-                                       int dawBufSize,
-                                       float clickThreshold)
+static void runProcessBlockIntegration(
+    std::array<float, eq_core::kNumBands> modelGains,
+    int dawBufSize,
+    float clickThreshold)
 {
     constexpr double sampleRate = 44100.0;
     constexpr int blockSize = FftEq::kDefaultBlockSize;
@@ -490,8 +484,9 @@ static void runProcessBlockIntegration(std::array<float, eq_core::kNumBands> mod
         {
             auto* data = buffer.getWritePointer(ch);
             for (int i = 0; i < n; ++i)
-                data[i] = std::sin(2.0f * std::numbers::pi_v<float> * 440.0f
-                                   * static_cast<float>(pos + i) / static_cast<float>(sampleRate));
+                data[i] = std::sin(
+                    2.0f * std::numbers::pi_v<float> * 440.0f * static_cast<float>(pos + i) /
+                    static_cast<float>(sampleRate));
         }
 
         // processBlock body (capture skipped, not bypassed)
@@ -546,9 +541,9 @@ TEST(FftEqTest, OctaveSines_AlternatingGains_NoArtifactAt3712)
     // User-reported setup: 4 sliders from 100 Hz alternating +12/-12 dB
     std::array<float, eq_core::kNumBands> gains{};
     gains.fill(0.0f);
-    gains[7]  = +12.0f; // 100 Hz
-    gains[8]  = -12.0f; // 125 Hz
-    gains[9]  = +12.0f; // 160 Hz
+    gains[7] = +12.0f; // 100 Hz
+    gains[8] = -12.0f; // 125 Hz
+    gains[9] = +12.0f; // 160 Hz
     gains[10] = -12.0f; // 200 Hz
 
     FftEq eq;
@@ -556,7 +551,7 @@ TEST(FftEqTest, OctaveSines_AlternatingGains_NoArtifactAt3712)
     eq.setGains(gains);
 
     // 4 parallel sines at octave intervals; amplitude 0.25 each so combined peak = 1.0
-    constexpr std::array<float, 4> freqs = { 100.0f, 200.0f, 400.0f, 800.0f };
+    constexpr std::array<float, 4> freqs = {100.0f, 200.0f, 400.0f, 800.0f};
     constexpr float amp = 0.25f;
 
     std::vector<float> leftOut;
@@ -573,8 +568,10 @@ TEST(FftEqTest, OctaveSines_AlternatingGains_NoArtifactAt3712)
             {
                 float s = 0.0f;
                 for (float f : freqs)
-                    s += amp * std::sin(2.0f * std::numbers::pi_v<float> * f
-                                        * static_cast<float>(pos + i) / static_cast<float>(sampleRate));
+                    s += amp *
+                        std::sin(
+                             2.0f * std::numbers::pi_v<float> * f * static_cast<float>(pos + i) /
+                             static_cast<float>(sampleRate));
                 data[i] = s;
             }
         }
@@ -589,7 +586,7 @@ TEST(FftEqTest, OctaveSines_AlternatingGains_NoArtifactAt3712)
     for (int i = blockSize + 1; i < totalSamples; ++i)
     {
         float delta = std::abs(leftOut[i] - leftOut[i - 1]);
-        int   off   = i % blockSize;
+        int off = i % blockSize;
         if (off == 3712)
             maxDeltaAt3712 = std::max(maxDeltaAt3712, delta);
         else if (off == 0)
@@ -599,10 +596,8 @@ TEST(FftEqTest, OctaveSines_AlternatingGains_NoArtifactAt3712)
     // Natural max inter-sample delta for these sines after EQ ≈ 0.04/sample.
     // Any systematic OLA artifact will spike well above 0.08.
     constexpr float kClickThreshold = 0.08f;
-    EXPECT_LT(maxDeltaAt3712, kClickThreshold)
-        << "Systematic artifact at ola_offset=3712";
-    EXPECT_LT(maxDeltaAtBlockBoundary, kClickThreshold)
-        << "Systematic artifact at OLA block boundaries (ola_offset=0)";
+    EXPECT_LT(maxDeltaAt3712, kClickThreshold) << "Systematic artifact at ola_offset=3712";
+    EXPECT_LT(maxDeltaAtBlockBoundary, kClickThreshold) << "Systematic artifact at OLA block boundaries (ola_offset=0)";
 }
 
 TEST(FftEqTest, GainUpdateNoNaN)
@@ -675,9 +670,7 @@ TEST(FftEqTest, GainTransitionKeepsStereoChannelsCoherent)
                 buffer.setSample(
                     channel,
                     i,
-                    std::sin(
-                        2.0f * std::numbers::pi_v<float> * 440.0f
-                        * static_cast<float>(position + i) / 44100.0f));
+                    std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * static_cast<float>(position + i) / 44100.0f));
             }
         }
         eq.process(buffer);
@@ -717,9 +710,7 @@ TEST(FftEqTest, GainTransitionDoesNotCreateClicks)
             buffer.setSample(
                 0,
                 i,
-                std::sin(
-                    2.0f * std::numbers::pi_v<float> * 440.0f
-                    * static_cast<float>(position + i) / 44100.0f));
+                std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * static_cast<float>(position + i) / 44100.0f));
         }
         eq.process(buffer);
         std::copy_n(buffer.getReadPointer(0), hostBlockSize, std::back_inserter(output));
@@ -728,7 +719,6 @@ TEST(FftEqTest, GainTransitionDoesNotCreateClicks)
     constexpr float clickThreshold = 0.5f;
     for (int i = blockSize + 1; i < totalSamples; ++i)
     {
-        EXPECT_LT(std::abs(output[i] - output[i - 1]), clickThreshold)
-            << "sample " << i;
+        EXPECT_LT(std::abs(output[i] - output[i - 1]), clickThreshold) << "sample " << i;
     }
 }

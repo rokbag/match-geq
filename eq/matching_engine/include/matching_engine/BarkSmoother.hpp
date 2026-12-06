@@ -8,12 +8,12 @@ namespace matching_engine
 
 class BarkSmoother
 {
-  public:
+public:
     BarkSmoother(int fftSize, double sampleRate);
 
     std::vector<float> smooth(std::span<const float> dBPerBin) const;
 
-  private:
+private:
     struct BarkBand
     {
         int startBin;

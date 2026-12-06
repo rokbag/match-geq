@@ -6,7 +6,7 @@
 namespace file_loader
 {
 
-bool AudioFileLoader::isSupported(const juce::File &file)
+bool AudioFileLoader::isSupported(const juce::File& file)
 {
     auto ext = file.getFileExtension().toLowerCase();
     return ext == ".wav" || ext == ".aiff" || ext == ".aif" || ext == ".flac";

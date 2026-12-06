@@ -32,7 +32,12 @@ private:
     float lowBand_ = 0.0f;
     float highBand_ = static_cast<float>(eq_core::kNumBands - 1);
 
-    enum class DragTarget { None, Low, High };
+    enum class DragTarget
+    {
+        None,
+        Low,
+        High
+    };
     DragTarget dragging_ = DragTarget::None;
 };
 

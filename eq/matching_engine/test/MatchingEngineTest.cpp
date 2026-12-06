@@ -13,13 +13,12 @@ using namespace matching_engine;
 namespace
 {
 
-void setRange(
-    spectrum_analyzer::SpectrumData& spectrum, float lowerHz, float upperHz, float magnitudeDb)
+void setRange(spectrum_analyzer::SpectrumData& spectrum, float lowerHz, float upperHz, float magnitudeDb)
 {
     const float binWidth = static_cast<float>(spectrum.sampleRate) / static_cast<float>(spectrum.fftSize);
     const int startBin = std::max(0, static_cast<int>(std::ceil(lowerHz / binWidth)));
-    const int endBin = std::min(
-        static_cast<int>(spectrum.magnitudeDb.size()), static_cast<int>(std::floor(upperHz / binWidth)) + 1);
+    const int endBin =
+        std::min(static_cast<int>(spectrum.magnitudeDb.size()), static_cast<int>(std::floor(upperHz / binWidth)) + 1);
 
     for (int bin = startBin; bin < endBin; ++bin)
     {

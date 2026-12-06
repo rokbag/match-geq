@@ -12,15 +12,13 @@ namespace eq_core
 
 class EqModel : public IEqModel
 {
-  public:
+public:
     EqModel();
     std::size_t subscriberCount() const override;
 
-    void setBandGain(int bandIndex, float gainDb,
-                     SubscriberId excludeSubscriber = NoSubscriber) override;
+    void setBandGain(int bandIndex, float gainDb, SubscriberId excludeSubscriber = NoSubscriber) override;
     float getBandGain(int bandIndex) const override;
-    void setAllBandGains(std::span<const float> gains,
-                         SubscriberId excludeSubscriber = NoSubscriber) override;
+    void setAllBandGains(std::span<const float> gains, SubscriberId excludeSubscriber = NoSubscriber) override;
 
     void setStrength(float strength) override;
     float getStrength() const override;
@@ -43,7 +41,7 @@ class EqModel : public IEqModel
     Subscription registerBypassChangedCallback(BypassCallback cb) override;
     Subscription registerFreqRangeChangedCallback(FreqRangeCallback cb) override;
 
-  private:
+private:
     std::array<float, kNumBands> gains_{};
     float strength_ = 1.0f;
     float freqLowBand_ = 0.0f;

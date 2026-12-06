@@ -9,15 +9,13 @@
 namespace ir_engine
 {
 
-IrGenerator::IrGenerator(int irSize, double sampleRate) : irSize_(irSize), sampleRate_(sampleRate)
-{
-}
+IrGenerator::IrGenerator(int irSize, double sampleRate) : irSize_(irSize), sampleRate_(sampleRate) {}
 
 std::vector<float> IrGenerator::generate(std::span<const float, 31> gainsDb) const
 {
     const int numBins = irSize_ / 2 + 1;
     const float binWidth = static_cast<float>(sampleRate_) / static_cast<float>(irSize_);
-    const auto &isoFreqs = eq_core::kIsoFrequencies;
+    const auto& isoFreqs = eq_core::kIsoFrequencies;
 
     // Step 1: Interpolate 31 ISO gains to N/2+1 FFT bins
     std::vector<float> binGainsDb(numBins, 0.0f);
@@ -60,7 +58,7 @@ std::vector<float> IrGenerator::generate(std::span<const float, 31> gainsDb) con
     {
         float magnitude = std::pow(10.0f, binGainsDb[k] / 20.0f);
         fftData[2 * k] = magnitude; // Real
-        fftData[2 * k + 1] = 0.0f;  // Imaginary (zero phase)
+        fftData[2 * k + 1] = 0.0f; // Imaginary (zero phase)
     }
 
     // Step 3: IFFT
@@ -78,9 +76,7 @@ std::vector<float> IrGenerator::generate(std::span<const float, 31> gainsDb) con
     constexpr float pi = std::numbers::pi_v<float>;
     for (int i = 0; i < irSize_; ++i)
     {
-        float window =
-            0.5f *
-            (1.0f - std::cos(2.0f * pi * static_cast<float>(i) / static_cast<float>(irSize_ - 1)));
+        float window = 0.5f * (1.0f - std::cos(2.0f * pi * static_cast<float>(i) / static_cast<float>(irSize_ - 1)));
         ir[i] *= window;
     }
 

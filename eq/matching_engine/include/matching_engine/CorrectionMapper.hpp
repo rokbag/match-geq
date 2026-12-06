@@ -9,13 +9,12 @@ namespace matching_engine
 
 class CorrectionMapper
 {
-  public:
+public:
     CorrectionMapper(int fftSize, double sampleRate);
 
-    std::array<float, 31> mapToBands(std::span<const float> dBPerBin, float maxCorrectionDb,
-                                     float strength) const;
+    std::array<float, 31> mapToBands(std::span<const float> dBPerBin, float maxCorrectionDb, float strength) const;
 
-  private:
+private:
     struct BandMapping
     {
         int startBin;
